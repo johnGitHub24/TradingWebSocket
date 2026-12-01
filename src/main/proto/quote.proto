@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+option java_package = "com.trading.ws.grpc.gen";
+option java_outer_classname = "QuoteProto";
+
+package trading.quote;
+
+// 【職責】行情服務：Unary 單次取價 + Server Streaming 連續 tick。
+service QuoteGrpc {
+  // Unary：依 symbol 回傳當下一筆報價。
+  rpc GetQuote (QuoteRequest) returns (QuoteReply);
+  // Server Streaming：推送最多 max_ticks 筆模擬行情（服務端主動推）。
+  rpc StreamQuotes (StreamRequest) returns (stream QuoteReply);
+}
+
+message QuoteRequest {
+  string symbol = 1;
+}
+
+message StreamRequest {
+  string symbol = 1;
+  // 最多推送筆數；0 或未填視為 5。
+  int32 max_ticks = 2;
+}
+
+message QuoteReply {
+  string symbol = 1;
+  string bid = 2;
+  string ask = 3;
+  string last = 4;
+  int64 ts_epoch_ms = 5;
+}

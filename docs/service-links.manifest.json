@@ -1,0 +1,37 @@
+{
+  "project": "TradingWebSocket",
+  "note": "Trimmed catalogue for STOMP/gRPC demo — only shipped endpoints",
+  "groups": [
+    {
+      "title": "學習文件",
+      "items": [
+        { "label": "名詞小辭典", "url": "http://localhost:8097/docs/glossary.html", "probe": true, "hint": "Demo 連結列最前；STOMP／gRPC 白話" },
+        { "label": "codeGraphic", "url": "http://localhost:8097/docs/codeGraphic.html", "probe": true },
+        { "label": "系統運作藍圖", "url": "http://localhost:8097/blueprint/", "probe": true },
+        { "label": "操作手冊", "url": "http://localhost:8097/manual/%E6%93%8D%E4%BD%9C%E6%89%8B%E5%86%8A.html", "probe": true }
+      ]
+    },
+    {
+      "title": "本機 API",
+      "items": [
+        { "label": "Health", "url": "http://localhost:8097/actuator/health", "probe": true },
+        { "label": "Swagger UI", "url": "http://localhost:8097/swagger-ui.html", "probe": true },
+        { "label": "OpenAPI JSON", "url": "http://localhost:8097/v3/api-docs", "probe": false }
+      ]
+    },
+    {
+      "title": "同埠 Demo / L1",
+      "items": [
+        { "label": "首頁 Demo", "url": "http://localhost:8097/", "probe": true },
+        { "label": "L1 UI Smoke Runner", "url": "http://localhost:8097/test/runner.html", "probe": true, "hint": "QUOTE-001、ORDER-001、WS-003" }
+      ]
+    },
+    {
+      "title": "即時／RPC",
+      "items": [
+        { "label": "STOMP /ws", "url": "http://localhost:8097/ws", "probe": false, "hint": "SockJS 握手（瀏覽器連）" },
+        { "label": "gRPC :9097", "url": "http://localhost:9097", "probe": false, "hint": "QuoteGrpc GetQuote／StreamQuotes" }
+      ]
+    }
+  ]
+}

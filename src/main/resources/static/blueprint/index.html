@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TradingWebSocket — 系統運作藍圖</title>
+  <style>
+    :root {
+      --bg: #0f1419; --card: #1a2332; --line: #2d3a4f; --text: #e6edf3;
+      --muted: #8b9cb3; --accent: #3d9cf0; --ok: #2ec27e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: "Segoe UI", "Noto Sans TC", sans-serif;
+      background: radial-gradient(900px 500px at 5% -10%, #1a2b45, var(--bg));
+      color: var(--text); line-height: 1.65; min-height: 100vh;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 1.75rem 1.25rem 3rem; }
+    h1 { margin: 0 0 .35rem; font-size: 1.55rem; }
+    h1 span { color: var(--accent); }
+    .sub { color: var(--muted); margin: 0 0 1.25rem; }
+    .links a { color: #58a6ff; margin-right: 1rem; text-decoration: none; }
+    .links a:hover { text-decoration: underline; }
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: .6rem;
+      padding: 1rem 1.15rem; margin-bottom: 1rem;
+    }
+    .card h2 { margin: 0 0 .55rem; font-size: 1.05rem; color: var(--accent); }
+    .flow {
+      font-family: ui-monospace, Consolas, monospace; font-size: .88rem;
+      background: #0b121c; border: 1px solid var(--line); border-radius: .4rem;
+      padding: .75rem .9rem; white-space: pre-wrap; overflow-x: auto;
+    }
+    ul { margin: .4rem 0 0; padding-left: 1.2rem; }
+    li { margin: .25rem 0; }
+    code { background: #0b121c; border: 1px solid var(--line); border-radius: .25rem; padding: 0 .35rem; }
+    .tag { display: inline-block; background: rgba(46,194,126,.15); color: var(--ok);
+           border: 1px solid #2f6b4f; border-radius: .3rem; padding: .05rem .45rem; font-size: .75rem; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Trading<span>WebSocket</span> 系統運作藍圖</h1>
+  <p class="sub">同埠 Demo：瀏覽器即時通道（STOMP）vs 服務間 RPC／串流（gRPC）。權威規格見 SPEC／architecture。</p>
+  <p class="links">
+    <a href="/">← 回首頁</a>
+    <a href="/docs/glossary.html"><strong>名詞小辭典</strong></a>
+    <a href="/docs/codeGraphic.html">CodeGraphic</a>
+    <a href="/manual/%E6%93%8D%E4%BD%9C%E6%89%8B%E5%86%8A.html">操作手冊</a>
+    <a href="/swagger-ui.html">Swagger</a>
+  </p>
+
+  <section class="card">
+    <h2>0. 名詞小辭典 <span class="tag">先看這</span></h2>
+    <ul>
+      <li><strong>WebSocket</strong> — 瀏覽器與伺服器的<strong>長連線</strong>；連上後雙方都能主動推資料。</li>
+      <li><strong>STOMP</strong>（Simple Text Oriented Messaging Protocol）— 跑在 WebSocket <strong>之上</strong>的訊息協定：用目的地訂閱／發送（<code>/topic/*</code>、<code>/app/*</code>），不必自己發明影格格式。本倉＝STOMP over WebSocket。</li>
+      <li><strong>SockJS</strong> — 連 <code>/ws</code> 的傳輸相容層；優先真 WebSocket，舊瀏覽器可降級。</li>
+      <li><strong>/topic/*</strong> — 訂閱／廣播（伺服器推給訂閱者）；<strong>/app/*</strong> — 客戶端送進應用（如 <code>/app/ping</code>）。</li>
+      <li><strong>REST</strong> — 常見 HTTP API（取價／tick／下單首響）；方便 Swagger／Smoke。</li>
+      <li><strong>gRPC</strong> — 服務間 RPC（HTTP/2＋protobuf）；埠 <code>:9097</code>。瀏覽器通常不直連原生 gRPC。</li>
+      <li><strong>Unary</strong> — 一次請求一次回應（<code>GetQuote</code>）；<strong>Server Streaming</strong> — 一次請求後連續多筆（<code>StreamQuotes</code>）。</li>
+      <li><strong>tick</strong> — 一筆行情更新；訂單狀態常見 <code>ACCEPTED → PARTIAL → FILLED</code>（後續靠 STOMP 推）。</li>
+    </ul>
+    <p class="sub" style="margin:.55rem 0 0">完整表：repo <code>docs/architecture.md</code>「名詞小辭典」。</p>
+  </section>
+
+  <section class="card">
+    <h2>1. 整體資料流 <span class="tag">一句話</span></h2>
+    <p>同一套 <code>QuoteService</code>／<code>OrderService</code>，分別經 REST、STOMP、gRPC 出口；瀏覽器走 WebSocket／STOMP，服務間走 gRPC。</p>
+    <div class="flow">Browser ──SockJS/STOMP──► /ws ──► SimpleBroker (/topic/*)
+   │
+   └──REST──► Controllers ──► Services ──► PushServices
+                              ▲
+gRPC Client (:9097) ──► QuoteGrpcService ─┘</div>
+  </section>
+
+  <section class="card">
+    <h2>2. STOMP／WebSocket（瀏覽器）</h2>
+    <ul>
+      <li>握手端點：<code>/ws</code>（SockJS）</li>
+      <li>訂閱行情：<code>/topic/quotes</code>（排程或 REST tick 廣播）</li>
+      <li>訂閱訂單：<code>/topic/orders/{orderId}</code>（ACCEPTED → PARTIAL → FILLED）</li>
+      <li>雙向確認：送 <code>/app/ping</code> → 收 <code>/topic/pong</code></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>3. REST（對照與測試入口）</h2>
+    <ul>
+      <li><code>GET /api/v1/quotes/{symbol}</code> — 同步取價</li>
+      <li><code>POST /api/v1/quotes/{symbol}/tick</code> — 觸發一筆並推播</li>
+      <li><code>POST /api/v1/orders</code> — 下單（201 ACCEPTED）；後續靠 STOMP</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>4. gRPC（服務間 · :9097）</h2>
+    <ul>
+      <li><code>QuoteGrpc.GetQuote</code> — Unary 單次取價</li>
+      <li><code>QuoteGrpc.StreamQuotes</code> — Server Streaming 連續 tick</li>
+      <li>瀏覽器不能直連原生 gRPC；Demo 用 REST 對照同一 <code>QuoteService</code></li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>5. 練習建議</h2>
+    <ul>
+      <li>首頁連線 → 看行情表 → ping → 下單看推播</li>
+      <li>hover 各熱區看 <code>code-trace.json</code> 呼叫鏈</li>
+      <li>整合測涵蓋 gRPC Unary／Streaming（Case GRPC-001／002）</li>
+    </ul>
+  </section>
+</div>
+</body>
+</html>

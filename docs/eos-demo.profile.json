@@ -1,0 +1,6 @@
+{
+  "profile": "demo-ready-full",
+  "presentationLayer": false,
+  "demoPresentation": "off",
+  "note": "功能層（check／API／UI Smoke／同埠 Demo）已齊；SVP／同埠 Javadoc／test-reports 可改 on 再開"
+}

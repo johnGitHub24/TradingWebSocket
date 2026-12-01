@@ -1,0 +1,123 @@
+{
+  "_doc": "TRACE hover：data-trace → traces[key].{entry,zh,chain}；entries／methods 字典必覆蓋、不可孤兒。結構對齊 TradingProtection／SagaTCC。即時入口可用 WS／STOMP／GRPC kind。CodeTraceMapTest 防漂移。",
+  "entries": {
+    "WS CONNECT /ws": "前台按「連線 /ws」：SockJS 握手後才能訂閱／送 /app/*",
+    "WS DISCONNECT /ws": "前台按「斷線」：STOMP DISCONNECT；端點仍在可再連",
+    "STOMP SEND /app/ping": "前台按「送 /app/ping」：雙向確認，Broker 回 /topic/pong",
+    "STOMP SUBSCRIBE /topic/pong": "訂閱框 /topic/pong：接收 ping 回覆",
+    "STOMP SUBSCRIBE /topic/quotes": "訂閱框 /topic/quotes：排程或 REST tick 推播行情",
+    "HTTP POST /api/v1/orders": "前台按「下單 BUY」：REST 建單 ACCEPTED，後續狀態走 STOMP",
+    "STOMP SUBSCRIBE /topic/orders/{id}": "訂閱框訂單主題：PARTIAL／FILLED 由伺服器推播",
+    "GRPC Unary QuoteGrpc.GetQuote": "gRPC Unary 取價（:9097）；與 REST 共用 QuoteService",
+    "GRPC Stream QuoteGrpc.StreamQuotes": "gRPC Server Streaming 連續 tick；對照 STOMP 推播",
+    "HTTP GET /api/v1/quotes/{symbol}": "前台按「GET 最新價」：同步查價（對照通道）",
+    "HTTP POST /api/v1/quotes/{symbol}/tick": "前台按「REST 觸發 tick」：推進一筆並廣播 /topic/quotes"
+  },
+  "methods": {
+    "com.trading.ws.config.WebSocketConfig#registerStompEndpoints": "註冊 /ws SockJS 握手端點",
+    "com.trading.ws.config.WebSocketConfig#configureMessageBroker": "設定 /topic 廣播與 /app 應用前綴",
+    "com.trading.ws.websocket.AppMessageController#ping": "處理 /app/ping 並回覆 /topic/pong",
+    "com.trading.ws.quote.MarketDataScheduler#publishTicks": "定時產生 tick 並委派推播",
+    "com.trading.ws.push.QuotePushService#push": "convertAndSend → /topic/quotes",
+    "com.trading.ws.order.OrderController#place": "HTTP 下單入口：轉接 OrderService",
+    "com.trading.ws.order.OrderService#place": "建單、推 ACCEPTED、排程部分／完全成交",
+    "com.trading.ws.push.OrderPushService#push": "推播 /topic/orders/{id}",
+    "com.trading.ws.grpc.QuoteGrpcService#getQuote": "gRPC Unary：單次取最新價",
+    "com.trading.ws.grpc.QuoteGrpcService#streamQuotes": "gRPC Server Streaming：連續推 tick",
+    "com.trading.ws.quote.QuoteController#get": "REST 取最新價入口",
+    "com.trading.ws.quote.QuoteController#tickAndPush": "REST 觸發 tick 並廣播",
+    "com.trading.ws.quote.QuoteService#getLatest": "領域：讀取模擬最新價",
+    "com.trading.ws.quote.QuoteService#nextTick": "領域：推進模擬波動"
+  },
+  "traces": {
+    "ws-connect": {
+      "entry": { "kind": "WS", "method": "CONNECT", "path": "/ws" },
+      "zh": "建立 STOMP 傳輸：握手後訂閱 quotes／pong",
+      "chain": [
+        "com.trading.ws.config.WebSocketConfig#registerStompEndpoints",
+        "com.trading.ws.config.WebSocketConfig#configureMessageBroker"
+      ]
+    },
+    "ws-disconnect": {
+      "entry": { "kind": "WS", "method": "DISCONNECT", "path": "/ws" },
+      "zh": "客戶端主動斷線；可再次連線",
+      "chain": [
+        "com.trading.ws.config.WebSocketConfig#registerStompEndpoints"
+      ]
+    },
+    "ws-ping": {
+      "entry": { "kind": "STOMP", "method": "SEND", "path": "/app/ping" },
+      "zh": "應用訊息雙向確認：ping → pong",
+      "chain": [
+        "com.trading.ws.websocket.AppMessageController#ping",
+        "com.trading.ws.config.WebSocketConfig#configureMessageBroker"
+      ]
+    },
+    "ws-pong": {
+      "entry": { "kind": "STOMP", "method": "SUBSCRIBE", "path": "/topic/pong" },
+      "zh": "接收 ping 回覆主題",
+      "chain": [
+        "com.trading.ws.websocket.AppMessageController#ping"
+      ]
+    },
+    "quote-topic": {
+      "entry": { "kind": "STOMP", "method": "SUBSCRIBE", "path": "/topic/quotes" },
+      "zh": "訂閱行情主題：資料來自排程或 REST tick → QuotePushService",
+      "chain": [
+        "com.trading.ws.quote.MarketDataScheduler#publishTicks",
+        "com.trading.ws.quote.QuoteService#nextTick",
+        "com.trading.ws.push.QuotePushService#push"
+      ]
+    },
+    "quote-tick": {
+      "entry": { "kind": "HTTP", "method": "POST", "path": "/api/v1/quotes/{symbol}/tick" },
+      "zh": "手動推進一筆行情並 STOMP 廣播",
+      "chain": [
+        "com.trading.ws.quote.QuoteController#tickAndPush",
+        "com.trading.ws.quote.QuoteService#nextTick",
+        "com.trading.ws.push.QuotePushService#push"
+      ]
+    },
+    "order-place": {
+      "entry": { "kind": "HTTP", "method": "POST", "path": "/api/v1/orders" },
+      "zh": "REST 下單 → ACCEPTED → 後續狀態 STOMP 推播",
+      "chain": [
+        "com.trading.ws.order.OrderController#place",
+        "com.trading.ws.order.OrderService#place",
+        "com.trading.ws.push.OrderPushService#push"
+      ]
+    },
+    "order-topic": {
+      "entry": { "kind": "STOMP", "method": "SUBSCRIBE", "path": "/topic/orders/{id}" },
+      "zh": "訂閱單筆訂單狀態（PARTIAL／FILLED）",
+      "chain": [
+        "com.trading.ws.order.OrderService#place",
+        "com.trading.ws.push.OrderPushService#push"
+      ]
+    },
+    "grpc-unary": {
+      "entry": { "kind": "GRPC", "method": "Unary", "path": "QuoteGrpc.GetQuote" },
+      "zh": "服務間單次取價；與 REST GetQuote 同源 QuoteService",
+      "chain": [
+        "com.trading.ws.grpc.QuoteGrpcService#getQuote",
+        "com.trading.ws.quote.QuoteService#getLatest"
+      ]
+    },
+    "grpc-stream": {
+      "entry": { "kind": "GRPC", "method": "Stream", "path": "QuoteGrpc.StreamQuotes" },
+      "zh": "服務端串流推 tick；對照 STOMP /topic/quotes",
+      "chain": [
+        "com.trading.ws.grpc.QuoteGrpcService#streamQuotes",
+        "com.trading.ws.quote.QuoteService#nextTick"
+      ]
+    },
+    "quote-rest": {
+      "entry": { "kind": "HTTP", "method": "GET", "path": "/api/v1/quotes/{symbol}" },
+      "zh": "同步 REST 取價（對照 gRPC Unary）",
+      "chain": [
+        "com.trading.ws.quote.QuoteController#get",
+        "com.trading.ws.quote.QuoteService#getLatest"
+      ]
+    }
+  }
+}

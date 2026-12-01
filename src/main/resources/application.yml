@@ -1,0 +1,64 @@
+server:
+  port: 8097
+
+spring:
+  application:
+    name: trading-websocket
+
+grpc:
+  server:
+    port: 9097
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: TradingWebSocket
+    description: WebSocket/STOMP + gRPC (Unary / Server Streaming) trading realtime demo
+    version: 0.1.0-SNAPSHOT
+
+trading:
+  market:
+    symbols: AAPL,TSLA,2330
+    tick-interval-ms: 1000
+  grpc:
+    stream-tick-delay-ms: 100
+
+startup:
+  info:
+    enabled: true
+    project-name: TradingWebSocket
+    frontend: static
+    home-path: /
+    auth: false
+    h2: false
+    api-docs: true
+    probe: true
+    extra-paths: /test/runner.html,/swagger-ui.html
+
+---
+spring:
+  config:
+    activate:
+      on-profile: test
+
+# 整合測預設關閉網路 gRPC，避免搶 9097；GRPC IT 用 @SpringBootTest properties 覆寫
+grpc:
+  server:
+    port: -1
+
+trading:
+  market:
+    tick-interval-ms: 60000
+  grpc:
+    stream-tick-delay-ms: 10

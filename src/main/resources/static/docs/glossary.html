@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TradingWebSocket — 名詞小辭典</title>
+  <style>
+    :root {
+      --bg: #0f1419; --card: #1a2332; --line: #2d3a4f; --text: #e6edf3;
+      --muted: #8b9cb3; --accent: #3d9cf0; --ok: #2ec27e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: "Segoe UI", "Noto Sans TC", sans-serif;
+      background: radial-gradient(900px 500px at 5% -10%, #1a2b45, var(--bg));
+      color: var(--text); line-height: 1.65; min-height: 100vh;
+    }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 1.75rem 1.25rem 3rem; }
+    h1 { margin: 0 0 .35rem; font-size: 1.55rem; }
+    h1 span { color: var(--accent); }
+    .sub { color: var(--muted); margin: 0 0 1.25rem; }
+    .links a { color: #58a6ff; margin-right: 1rem; text-decoration: none; }
+    .links a:hover { text-decoration: underline; }
+    table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+    th, td { border: 1px solid var(--line); padding: .55rem .65rem; vertical-align: top; }
+    th { background: #122033; color: var(--accent); text-align: left; width: 28%; }
+    td { background: var(--card); }
+    code { background: #0b121c; border: 1px solid var(--line); border-radius: .25rem; padding: 0 .35rem; }
+    .note {
+      margin-top: 1rem; background: #122033; border-left: 3px solid var(--ok);
+      padding: .65rem .85rem; color: var(--muted); font-size: .9rem;
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Trading<span>WebSocket</span> 名詞小辭典</h1>
+  <p class="sub">專案目錄：<code>TradingWebSocket</code>。權威 md：repo <code>docs/名詞小辭典.md</code>。首頁 Demo 入口把本頁放在<strong>連結列最前</strong>。</p>
+  <p class="links">
+    <a href="/">← 回首頁</a>
+    <a href="/blueprint/">系統運作藍圖</a>
+    <a href="/docs/codeGraphic.html">codeGraphic</a>
+  </p>
+
+  <table>
+    <thead><tr><th>名詞</th><th>全名／白話</th></tr></thead>
+    <tbody>
+      <tr><th>WebSocket</th><td>瀏覽器與伺服器之間的<strong>長連線</strong>；連上後雙方都能主動推資料（不像一般 HTTP 只能「問一次答一次」）。</td></tr>
+      <tr id="stomp"><th>STOMP</th><td><strong>S</strong>imple <strong>T</strong>ext <strong>O</strong>riented <strong>M</strong>essaging <strong>P</strong>rotocol（簡易文字導向訊息協定）。跑在 WebSocket <strong>之上</strong>的「訊息語意」：用目的地訂閱／發送（如 <code>/topic/quotes</code>、<code>/app/ping</code>）。本倉＝<strong>STOMP over WebSocket</strong>。</td></tr>
+      <tr><th>SockJS</th><td>連 <code>/ws</code> 的傳輸相容層；優先真 WebSocket，舊環境可降級。</td></tr>
+      <tr><th>/topic/*</th><td><strong>訂閱／廣播</strong>目的地（伺服器推給訂閱者）。</td></tr>
+      <tr><th>/app/*</th><td><strong>客戶端送進應用</strong>的目的地（對應 <code>@MessageMapping</code>）。</td></tr>
+      <tr><th>SimpleBroker</th><td>Spring 內建簡易訊息仲介（記憶體），轉發到 <code>/topic/*</code>。</td></tr>
+      <tr><th>SimpMessagingTemplate</th><td>後端 Java 主動往 STOMP 目的地推一筆的 API。</td></tr>
+      <tr><th>REST</th><td>常見 HTTP API（GET／POST…）；取價、tick、下單首響。</td></tr>
+      <tr><th>gRPC</th><td>服務間 RPC（HTTP/2＋protobuf）；本倉埠 <code>:9097</code>。瀏覽器通常不直連原生 gRPC。</td></tr>
+      <tr><th>protobuf</th><td>Protocol Buffers：gRPC 用的二進制契約（<code>.proto</code>）。</td></tr>
+      <tr><th>Unary</th><td>一次請求 → 一次回應。本倉：<code>GetQuote</code>。</td></tr>
+      <tr><th>Server Streaming</th><td>一次請求 → 服務端連續多筆。本倉：<code>StreamQuotes</code>。</td></tr>
+      <tr><th>tick</th><td>一筆行情更新（bid／ask／last）。</td></tr>
+      <tr><th>bid／ask／last</th><td>買價／賣價／最新成交價。</td></tr>
+      <tr><th>訂單狀態</th><td><code>ACCEPTED → PARTIAL → FILLED</code>；後續多靠 STOMP 推播。</td></tr>
+    </tbody>
+  </table>
+
+  <p class="note">
+    <strong>層次：</strong>傳輸＝WebSocket（＋SockJS）→ 訊息語意＝STOMP → 目的地＝<code>/topic</code>／<code>/app</code>。<br/>
+    <strong>gRPC</strong> 與瀏覽器 STOMP <strong>並列</strong>，不是取代。
+  </p>
+</div>
+</body>
+</html>

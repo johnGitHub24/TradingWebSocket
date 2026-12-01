@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TradingWebSocket — CodeGraphic</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1419; --surface: #1a2332; --surface2: #243044; --border: #2d3a4f;
+      --text: #e6edf3; --muted: #8b9cb3; --accent: #3b82f6; --accent2: #10b981; --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; min-height: 100vh; }
+    .top { border-bottom: 1px solid var(--border); background: linear-gradient(135deg, #1e3a5f 0%, #0f1419 70%); padding: 1.5rem 2rem 0; }
+    .top h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+    .top .sub { color: var(--muted); font-size: 0.9rem; margin-bottom: 1.25rem; }
+    .top .links { margin-bottom: 1rem; font-size: 0.85rem; }
+    .top .links a { color: var(--accent); text-decoration: none; margin-right: 1rem; }
+    .top .links a:hover { text-decoration: underline; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+    .tab { appearance: none; border: 1px solid var(--border); background: var(--surface); color: var(--muted); padding: 0.55rem 1.1rem; border-radius: 8px 8px 0 0; cursor: pointer; font-size: 0.9rem; border-bottom: none; }
+    .tab:hover { color: var(--text); background: var(--surface2); }
+    .tab.active { background: var(--bg); color: var(--accent2); border-color: var(--accent); box-shadow: inset 0 2px 0 var(--accent); }
+    main { padding: 1.5rem 2rem 3rem; max-width: 1100px; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .panel h2 { font-size: 1.2rem; border-bottom: 2px solid var(--accent); padding-bottom: 0.4rem; margin-bottom: 0.75rem; }
+    .blurb { color: #c9d4e3; font-size: 0.92rem; margin-bottom: 1rem; max-width: 52rem; }
+    .blurb li { margin-left: 1.1rem; margin-bottom: 0.35rem; }
+    .mermaid { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; overflow-x: auto; }
+    .note { margin-top: 1rem; background: var(--surface2); border-left: 3px solid var(--warn); padding: 0.65rem 0.9rem; font-size: 0.85rem; color: var(--muted); }
+    footer { padding: 0 2rem 2rem; color: var(--muted); font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <h1>TradingWebSocket — CodeGraphic</h1>
+    <p class="sub">圖解即時通道（STOMP）與服務間串流（gRPC）；非權威，權威見 SPEC／architecture.md</p>
+    <p class="links">
+      <a href="/">首頁 Demo</a>
+      <a href="/blueprint/">系統運作藍圖</a>
+      <a href="/manual/%E6%93%8D%E4%BD%9C%E6%89%8B%E5%86%8A.html">操作手冊</a>
+      <a href="/swagger-ui.html">Swagger</a>
+    </p>
+    <nav class="tabs" role="tablist" aria-label="CodeGraphic 章節">
+      <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="protocol">協定對照</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="stomp">STOMP 流</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="grpc">gRPC 流</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="order">下單推播</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="panel-protocol" class="panel active" role="tabpanel">
+      <h2>協定對照</h2>
+      <ul class="blurb">
+        <li><strong>同一領域服務、三個出口：</strong><code>QuoteService</code> 同時服務 REST、STOMP 推播、gRPC，避免各協定各寫一套定價。</li>
+        <li><strong>誰用哪個：</strong>瀏覽器走 STOMP／REST；下游服務／整合測走 gRPC（:9097）。</li>
+        <li><strong>為什麼這樣切：</strong>WebSocket 擅長「伺服器主動推」；gRPC Streaming 擅長服務間二進制串流；REST 方便 Smoke／Swagger。</li>
+      </ul>
+      <div class="mermaid">
+flowchart LR
+  Q[QuoteService] --> R[REST]
+  Q --> S[STOMP Push]
+  Q --> G[gRPC]
+  R --> B[Browser]
+  S --> B
+  G --> C[Service Client]
+      </div>
+      <p class="note">練習重點：改行情邏輯只動 QuoteService；適配層（Controller／Push／Grpc）只做格式轉換。</p>
+    </section>
+
+    <section id="panel-stomp" class="panel" role="tabpanel" hidden>
+      <h2>STOMP 流</h2>
+      <ul class="blurb">
+        <li><strong>STOMP</strong>（Simple Text Oriented Messaging Protocol）＝WebSocket <strong>之上</strong>的訊息語意：用目的地訂閱／發送，才能有 <code>/topic/quotes</code>。</li>
+        <li><strong>握手：</strong>瀏覽器連 <code>/ws</code>（SockJS 傳輸層）；成功後訂閱行情與 pong。</li>
+        <li><strong>推播來源：</strong>排程 <code>MarketDataScheduler</code> 或 REST <code>POST …/tick</code>，都經 <code>QuotePushService</code> 廣播。</li>
+      </ul>
+      <div class="mermaid">
+sequenceDiagram
+  participant U as Browser
+  participant W as /ws
+  participant B as Broker
+  participant P as QuotePushService
+  U->>W: SockJS CONNECT
+  U->>B: SUBSCRIBE /topic/quotes
+  P->>B: convertAndSend QuoteTick
+  B-->>U: QuoteTick JSON
+  U->>B: SEND /app/ping
+  B-->>U: /topic/pong
+      </div>
+      <p class="note">首頁「連線／斷線／ping／訂閱框」各自有 data-trace，hover 應亮不同呼叫鏈。</p>
+    </section>
+
+    <section id="panel-grpc" class="panel" role="tabpanel" hidden>
+      <h2>gRPC 流</h2>
+      <ul class="blurb">
+        <li><strong>Unary GetQuote：</strong>一次請求一次回應，對照 REST GET 最新價。</li>
+        <li><strong>Server Streaming StreamQuotes：</strong>服務端連續推多筆 tick（max_ticks），對照 STOMP 推播。</li>
+        <li><strong>瀏覽器限制：</strong>原生 gRPC 不進瀏覽器；Demo 用 REST 對照同一服務，真 gRPC 看整合測／grpcurl。</li>
+      </ul>
+      <div class="mermaid">
+sequenceDiagram
+  participant C as gRPC Client
+  participant S as QuoteGrpcService
+  participant Q as QuoteService
+  C->>S: GetQuote
+  S->>Q: getLatest
+  Q-->>S: QuoteTick
+  S-->>C: QuoteReply
+  C->>S: StreamQuotes max_ticks=N
+  loop N times
+    S->>Q: nextTick
+    Q-->>S: QuoteTick
+    S-->>C: QuoteReply
+  end
+      </div>
+      <p class="note">Case：GRPC-001 Unary、GRPC-002 Streaming；未知代號 → NOT_FOUND。</p>
+    </section>
+
+    <section id="panel-order" class="panel" role="tabpanel" hidden>
+      <h2>下單推播</h2>
+      <ul class="blurb">
+        <li><strong>REST 只回首響：</strong><code>POST /api/v1/orders</code> → 201 ACCEPTED。</li>
+        <li><strong>狀態靠推播：</strong>Service 模擬 PARTIAL→FILLED，經 <code>OrderPushService</code> 推到 <code>/topic/orders/{id}</code>。</li>
+        <li><strong>練習意義：</strong>真實交易台常見「同步受理、異步成交回報」模型。</li>
+      </ul>
+      <div class="mermaid">
+sequenceDiagram
+  participant U as Browser
+  participant API as OrderController
+  participant S as OrderService
+  participant T as /topic/orders/id
+  U->>API: POST /orders
+  API->>S: place
+  S-->>U: ACCEPTED
+  S-->>T: PARTIAL
+  S-->>T: FILLED
+  T-->>U: push
+      </div>
+      <p class="note">未連 STOMP 時只看得到 REST ACCEPTED；連線後才能看到後續狀態。</p>
+    </section>
+  </main>
+
+  <footer>EOS CodeGraphic · TradingWebSocket · 非權威教學圖</footer>
+  <script>
+    mermaid.initialize({ startOnLoad: true, theme: 'dark' });
+    document.querySelectorAll('.tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach((b) => {
+          b.classList.remove('active');
+          b.setAttribute('aria-selected', 'false');
+        });
+        document.querySelectorAll('.panel').forEach((p) => {
+          p.classList.remove('active');
+          p.hidden = true;
+        });
+        btn.classList.add('active');
+        btn.setAttribute('aria-selected', 'true');
+        const panel = document.getElementById('panel-' + btn.dataset.tab);
+        panel.classList.add('active');
+        panel.hidden = false;
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TradingWebSocket 操作手冊</title>
+<style>
+:root{--bg:#0f1720;--card:#16212d;--line:#26384a;--fg:#e6edf3;--muted:#8b9cb3;--acc:#4da3ff;--red:#ff3b30}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 "Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:24px}a{color:var(--acc)}code{background:#0b1218;border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:.88em}
+header.cover{border-bottom:1px solid var(--line);margin-bottom:16px}header.cover h1{margin:.2em 0 0}.muted{color:var(--muted)}
+nav.toc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 20px;margin:16px 0}nav.toc ol ol{font-size:.92em}
+table.acc{border-collapse:collapse;width:100%;margin:8px 0 20px}table.acc td,table.acc th{border:1px solid var(--line);padding:6px 10px;text-align:left}
+#overview{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:20px 0}
+.ov-chapter{border:1px dashed var(--line);border-radius:10px;padding:10px 12px}.ov-ch-title{font-weight:700;margin-bottom:8px}
+.ov-steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.ov-arrow,.ov-down{color:var(--acc);font-weight:700;font-size:20px}.ov-down{text-align:center;line-height:1.6}
+.ov-node{display:flex;flex-direction:column;width:170px;background:#0b1218;border:1px solid var(--line);border-radius:8px;overflow:hidden;text-decoration:none;color:var(--fg);font-size:13px}
+.ov-node:hover{border-color:var(--acc)}.ov-node img{width:100%;height:96px;object-fit:cover;object-position:top}.ov-node span{padding:4px 8px}
+.ov-state{margin-top:14px;border:1px dashed var(--line);border-radius:10px;padding:10px 12px}
+.oc-grid{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.oc-start{background:#1e3a8a;border-radius:8px;padding:8px 14px;font-weight:700;text-align:center}
+.oc-ends{display:flex;gap:10px;flex-wrap:wrap}.oc{display:flex;flex-direction:column;min-width:190px;padding:8px 14px;border-radius:10px;text-decoration:none;color:#fff;font-size:13px}
+.oc b{font-size:15px}.oc-ok{background:#2f855a}.oc-warn{background:#b45309}
+.chapter>h2{border-left:5px solid var(--acc);padding-left:10px;margin-top:40px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:18px 0}
+.step h3{margin:0 0 4px}.step .no{display:inline-block;background:var(--acc);color:#04111f;border-radius:6px;padding:0 8px;margin-right:8px;font-size:.9em}
+.purpose{color:#c9d6e3}.shot img{width:100%;border:1px solid var(--line);border-radius:8px;display:block}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}@media(max-width:860px){.cols{grid-template-columns:1fr}}
+h4{margin:12px 0 4px;color:var(--acc)}ol.callouts{list-style:none;padding-left:0}ol.callouts li{margin:6px 0;display:flex;gap:8px}
+.num{flex:none;width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font-weight:700;font-size:13px;text-align:center;line-height:24px}
+.case{display:inline-block;background:#0b1218;border:1px solid var(--line);border-radius:999px;padding:0 10px;font-size:12px;margin:2px 0}
+details.trace{margin-top:10px;background:#0b1218;border:1px solid var(--line);border-radius:8px;padding:8px 12px}details.trace summary{cursor:pointer;font-weight:700}
+.tr-path{margin:8px 0}.tr-entry .tag{background:var(--acc);color:#04111f;border-radius:4px;padding:0 6px;margin-right:6px;font-size:12px}.zh{color:var(--muted);font-size:13px}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--line);margin-top:40px;padding-top:12px}
+</style></head><body><div class="wrap">
+<header class="cover"><h1>TradingWebSocket 操作手冊</h1><p class="muted">STOMP／WebSocket 即時推播 ＋ gRPC Unary／Streaming 對照（自動截圖）</p>
+<p class="muted">產生時間 2026/11/27 17:31:30 · 環境 <code>http://localhost:8097</code> · 截圖由 <code>docs/run-manual.ps1</code> 自動操作瀏覽器取得 · <a href="/">回 Dashboard</a></p></header>
+<h2>前置條件</h2><table class="acc"><tr><th>項目</th><th>值</th><th>說明</th></tr><tr><td>網址</td><td><code>http://localhost:8097/</code></td><td>Gradle bootRun（勿對 *Application 綠箭頭）</td></tr><tr><td>gRPC</td><td><code>localhost:9097</code></td><td>瀏覽器改打 REST 對照同一 QuoteService</td></tr><tr><td>驗證</td><td><code>check.ps1</code></td><td>單元＋整合不進本手冊</td></tr></table>
+<section id="overview"><h2>導覽圖</h2><p class="muted">依畫面使用順序排列；點任一縮圖跳到該步驟說明。</p><div class="ov-chapter"><div class="ov-ch-title">1. 開始：Demo 入口</div><div class="ov-steps"><a class="ov-node" href="#step-overview"><img src="shots/01-overview.png" alt=""><span><b>1.1</b> 首頁全貌：Demo 入口與四區塊</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">2. STOMP：連線、ping、行情</div><div class="ov-steps"><a class="ov-node" href="#step-connect"><img src="shots/02-connect.png" alt=""><span><b>2.1</b> 連線 /ws → CONNECTED</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-ping"><img src="shots/03-ping.png" alt=""><span><b>2.2</b> 送 /app/ping → /topic/pong</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-tick"><img src="shots/04-tick.png" alt=""><span><b>2.3</b> REST 觸發 tick 並看行情表</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-hover"><img src="shots/05-hover.png" alt=""><span><b>2.4</b> hover 獨立熱區：呼叫鏈提示</span></a></div></div><div class="ov-down">↓</div><div class="ov-chapter"><div class="ov-ch-title">3. 下單推播與 gRPC 對照</div><div class="ov-steps"><a class="ov-node" href="#step-order"><img src="shots/06-order.png" alt=""><span><b>3.1</b> 下單 BUY：ACCEPTED → STOMP 狀態</span></a><span class="ov-arrow">→</span><a class="ov-node" href="#step-grpc-rest"><img src="shots/07-grpc-rest.png" alt=""><span><b>3.2</b> gRPC 對照：REST 取最新價</span></a></div></div><div class="ov-state"><div class="ov-ch-title">本次實測結局（點卡片跳步驟）</div>
+    <div class="oc-grid"><span class="oc-start">STOMP /ws<br>＋ REST / gRPC</span><span class="ov-arrow">→</span><div class="oc-ends"><a class="oc oc-ok" href="#step-connect"><b>STOMP CONNECTED</b><span>STOMP CONNECTED</span></a><a class="oc oc-ok" href="#step-order"><b>下單 ACCEPTED＋推播</b><span>訂單 ORD-4C3A61A2</span></a></div></div></div></section>
+<nav class="toc"><h2>目錄</h2><ol><li><a href="#ch-start">1. 開始：Demo 入口</a><ol><li><a href="#step-overview">1.1 首頁全貌：Demo 入口與四區塊</a></li></ol></li><li><a href="#ch-stomp">2. STOMP：連線、ping、行情</a><ol><li><a href="#step-connect">2.1 連線 /ws → CONNECTED</a></li><li><a href="#step-ping">2.2 送 /app/ping → /topic/pong</a></li><li><a href="#step-tick">2.3 REST 觸發 tick 並看行情表</a></li><li><a href="#step-hover">2.4 hover 獨立熱區：呼叫鏈提示</a></li></ol></li><li><a href="#ch-trade">3. 下單推播與 gRPC 對照</a><ol><li><a href="#step-order">3.1 下單 BUY：ACCEPTED → STOMP 狀態</a></li><li><a href="#step-grpc-rest">3.2 gRPC 對照：REST 取最新價</a></li></ol></li></ol></nav>
+<section class="chapter" id="ch-start"><h2>1. 開始：Demo 入口</h2>
+    <article class="step" id="step-overview">
+  <h3><span class="no">1.1</span>首頁全貌：Demo 入口與四區塊</h3>
+  <p class="purpose">一頁看懂：上面教學捷徑，下面四塊分別練連線、行情、下單、gRPC 對照。</p>
+  <a class="shot" href="shots/01-overview.png" target="_blank"><img src="shots/01-overview.png" alt="首頁全貌：Demo 入口與四區塊" loading="lazy"></a>
+  <div class="cols">
+    <div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>Demo 入口：health／Swagger／Runner</li><li><span class="num">2</span>操作手冊：開啟本截圖教學</li><li><span class="num">3</span>STOMP 連線熱區（獨立 hover）</li><li><span class="num">4</span>下單 BUY → REST＋STOMP 狀態推播</li></ol></div>
+    <div><h4>操作步驟</h4><ol><li>開啟 http://localhost:8097/</li><li>確認 health UP</li><li>需要對照時點「操作手冊」</li></ol><h4>預期結果</h4><p>首頁載入；Demo 入口與四張卡片可見。</p>
+      <h4>API／驗收案例</h4><p><code>GET /actuator/health</code></p><p><span class="case">DASH-001</span></p></div>
+  </div>
+  
+</article></section>
+<section class="chapter" id="ch-stomp"><h2>2. STOMP：連線、ping、行情</h2>
+    <article class="step" id="step-connect">
+  <h3><span class="no">2.1</span>連線 /ws → CONNECTED</h3>
+  <p class="purpose">握手成功後才可訂閱主題與送 /app/ping。</p>
+  <a class="shot" href="shots/02-connect.png" target="_blank"><img src="shots/02-connect.png" alt="連線 /ws → CONNECTED" loading="lazy"></a>
+  <div class="cols">
+    <div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>連線 /ws（SockJS＋STOMP）</li><li><span class="num">2</span>狀態徽章應為 CONNECTED</li><li><span class="num">3</span>訂閱 /topic/quotes（獨立框）</li><li><span class="num">4</span>訂閱 /topic/pong（獨立框）</li></ol></div>
+    <div><h4>操作步驟</h4><ol><li>按「連線 /ws」</li><li>確認徽章變成 CONNECTED</li></ol><h4>預期結果</h4><p>ws-badge = CONNECTED；行情表開始有 tick。</p>
+      <h4>API／驗收案例</h4><p><code>WS /ws（SockJS）</code></p><p><span class="case">WS-001</span></p></div>
+  </div>
+  <details class="trace"><summary>背後程式（hover 呼叫鏈 <code>ws-connect</code>）</summary><p>連線 /ws</p>
+  <div class="tr-path"><div class="tr-entry"><span class="tag">入口</span><code>WS /ws (SockJS) → STOMP CONNECT</code><div class="zh">握手建立傳輸；成功後才能訂閱主題與送 /app/*</div></div>
+  <ol><li><code>com.trading.ws.config.WebSocketConfig#registerStompEndpoints</code><div class="zh">註冊 /ws SockJS 握手端點</div></li><li><code>com.trading.ws.config.WebSocketConfig#configureMessageBroker</code><div class="zh">設定 /topic 與 /app 前綴</div></li></ol></div></details>
+</article>
+<article class="step" id="step-ping">
+  <h3><span class="no">2.2</span>送 /app/ping → /topic/pong</h3>
+  <p class="purpose">雙向確認：客戶端送訊、Broker 回 pong。</p>
+  <a class="shot" href="shots/03-ping.png" target="_blank"><img src="shots/03-ping.png" alt="送 /app/ping → /topic/pong" loading="lazy"></a>
+  <div class="cols">
+    <div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>送 /app/ping</li><li><span class="num">2</span>日誌出現 pong ← …</li></ol></div>
+    <div><h4>操作步驟</h4><ol><li>按「送 /app/ping」</li><li>看左側／訂單 log 的 pong</li></ol><h4>預期結果</h4><p>order-log 含 pong。</p>
+      <h4>API／驗收案例</h4><p><code>STOMP SEND /app/ping → /topic/pong</code></p><p><span class="case">WS-002</span></p></div>
+  </div>
+  <details class="trace"><summary>背後程式（hover 呼叫鏈 <code>ws-ping</code>）</summary><p>送 /app/ping</p>
+  <div class="tr-path"><div class="tr-entry"><span class="tag">入口</span><code>SEND /app/ping → /topic/pong</code><div class="zh">雙向確認：客戶端送訊，Broker 回 pong</div></div>
+  <ol><li><code>com.trading.ws.websocket.AppMessageController#ping</code><div class="zh">處理 /app/ping 並回 /topic/pong</div></li><li><code>com.trading.ws.config.WebSocketConfig#configureMessageBroker</code><div class="zh">設定 /topic 與 /app 前綴</div></li></ol></div></details>
+</article>
+<article class="step" id="step-tick">
+  <h3><span class="no">2.3</span>REST 觸發 tick 並看行情表</h3>
+  <p class="purpose">不必等排程：REST 觸發也能推到 /topic/quotes。</p>
+  <a class="shot" href="shots/04-tick.png" target="_blank"><img src="shots/04-tick.png" alt="REST 觸發 tick 並看行情表" loading="lazy"></a>
+  <div class="cols">
+    <div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>REST POST …/tick 並 STOMP 廣播</li><li><span class="num">2</span>即時行情表更新 bid/ask/last</li></ol></div>
+    <div><h4>操作步驟</h4><ol><li>選代號</li><li>按「REST 觸發 tick」</li><li>看行情表</li></ol><h4>預期結果</h4><p>pushed=true；表格有該代號列。</p>
+      <h4>API／驗收案例</h4><p><code>POST /api/v1/quotes/{symbol}/tick</code></p><p><span class="case">WS-003</span> <span class="case">QUOTE-001</span></p></div>
+  </div>
+  <details class="trace"><summary>背後程式（hover 呼叫鏈 <code>quote-tick</code>）</summary><p>REST 觸發 tick</p>
+  <div class="tr-path"><div class="tr-entry"><span class="tag">入口</span><code>POST /api/v1/quotes/{symbol}/tick</code><div class="zh">推進一筆行情並廣播到 /topic/quotes</div></div>
+  <ol><li><code>com.trading.ws.quote.QuoteController#tickAndPush</code><div class="zh">REST 觸發 tick 並推播</div></li><li><code>com.trading.ws.quote.QuoteService#nextTick</code><div class="zh">推進模擬波動</div></li><li><code>com.trading.ws.push.QuotePushService#push</code><div class="zh">convertAndSend /topic/quotes</div></li></ol></div></details>
+</article>
+<article class="step" id="step-hover">
+  <h3><span class="no">2.4</span>hover 獨立熱區：呼叫鏈提示</h3>
+  <p class="purpose">切換不同框應亮不同呼叫鏈，不能整卡都像第一個。</p>
+  <a class="shot" href="shots/05-hover.png" target="_blank"><img src="shots/05-hover.png" alt="hover 獨立熱區：呼叫鏈提示" loading="lazy"></a>
+  <div class="cols">
+    <div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>獨立 trace 框（連線）</li><li><span class="num">2</span>tooltip：入口＋方法鏈中文</li></ol></div>
+    <div><h4>操作步驟</h4><ol><li>滑鼠移到「連線 /ws」框</li><li>確認 tip 顯示 ws-connect 鏈</li></ol><h4>預期結果</h4><p>出現 trace-tip；內容含 WebSocketConfig。</p>
+      <h4>API／驗收案例</h4><p><code>—（前端 code-trace.json）</code></p><p><span class="case">DASH-001</span></p></div>
+  </div>
+  <details class="trace"><summary>背後程式（hover 呼叫鏈 <code>ws-connect</code>）</summary><p>連線 /ws</p>
+  <div class="tr-path"><div class="tr-entry"><span class="tag">入口</span><code>WS /ws (SockJS) → STOMP CONNECT</code><div class="zh">握手建立傳輸；成功後才能訂閱主題與送 /app/*</div></div>
+  <ol><li><code>com.trading.ws.config.WebSocketConfig#registerStompEndpoints</code><div class="zh">註冊 /ws SockJS 握手端點</div></li><li><code>com.trading.ws.config.WebSocketConfig#configureMessageBroker</code><div class="zh">設定 /topic 與 /app 前綴</div></li></ol></div></details>
+</article></section>
+<section class="chapter" id="ch-trade"><h2>3. 下單推播與 gRPC 對照</h2>
+    <article class="step" id="step-order">
+  <h3><span class="no">3.1</span>下單 BUY：ACCEPTED → STOMP 狀態</h3>
+  <p class="purpose">REST 只回首響；後續生命週期靠 STOMP 推播。</p>
+  <a class="shot" href="shots/06-order.png" target="_blank"><img src="shots/06-order.png" alt="下單 BUY：ACCEPTED → STOMP 狀態" loading="lazy"></a>
+  <div class="cols">
+    <div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>下單 BUY（REST）</li><li><span class="num">2</span>訂閱 /topic/orders/{id}</li><li><span class="num">3</span>ACCEPTED／PARTIAL／FILLED 推播</li></ol></div>
+    <div><h4>操作步驟</h4><ol><li>確認已連線</li><li>按「下單 BUY」</li><li>讀 order-log</li></ol><h4>預期結果</h4><p>orderId=ORD-4C3A61A2；log 含 ACCEPTED。</p>
+      <h4>API／驗收案例</h4><p><code>POST /api/v1/orders → 201；STOMP /topic/orders/{id}</code></p><p><span class="case">ORDER-001</span></p></div>
+  </div>
+  <details class="trace"><summary>背後程式（hover 呼叫鏈 <code>order-place</code>）</summary><p>REST 下單</p>
+  <div class="tr-path"><div class="tr-entry"><span class="tag">入口</span><code>POST /api/v1/orders</code><div class="zh">建立訂單回 ACCEPTED；後續狀態改走 STOMP</div></div>
+  <ol><li><code>com.trading.ws.order.OrderController#place</code><div class="zh">HTTP 下單轉接 OrderService</div></li><li><code>com.trading.ws.order.OrderService#place</code><div class="zh">建單、推 ACCEPTED、排程成交</div></li><li><code>com.trading.ws.push.OrderPushService#push</code><div class="zh">推播 /topic/orders/{id}</div></li></ol></div></details>
+</article>
+<article class="step" id="step-grpc-rest">
+  <h3><span class="no">3.2</span>gRPC 對照：REST 取最新價</h3>
+  <p class="purpose">瀏覽器不能直連原生 gRPC；用 REST 對照同一領域服務。</p>
+  <a class="shot" href="shots/07-grpc-rest.png" target="_blank"><img src="shots/07-grpc-rest.png" alt="gRPC 對照：REST 取最新價" loading="lazy"></a>
+  <div class="cols">
+    <div><h4>畫面標註</h4><ol class="callouts"><li><span class="num">1</span>gRPC Unary GetQuote :9097（服務間）</li><li><span class="num">2</span>gRPC Server Streaming</li><li><span class="num">3</span>瀏覽器改打 REST＝同源 QuoteService</li><li><span class="num">4</span>回傳 JSON 行情</li></ol></div>
+    <div><h4>操作步驟</h4><ol><li>按「GET 最新價」</li><li>看 grpc-log</li></ol><h4>預期結果</h4><p>symbol=AAPL；last 有值。</p>
+      <h4>API／驗收案例</h4><p><code>GET /api/v1/quotes/{symbol}（對照 gRPC GetQuote）</code></p><p><span class="case">GRPC-001</span> <span class="case">QUOTE-001</span></p></div>
+  </div>
+  <details class="trace"><summary>背後程式（hover 呼叫鏈 <code>quote-rest</code>）</summary><p>REST 取價</p>
+  <div class="tr-path"><div class="tr-entry"><span class="tag">入口</span><code>GET /api/v1/quotes/{symbol}</code><div class="zh">同步查最新價（對照通道）</div></div>
+  <ol><li><code>com.trading.ws.quote.QuoteController#get</code><div class="zh">REST 取最新價</div></li><li><code>com.trading.ws.quote.QuoteService#getLatest</code><div class="zh">領域最新價</div></li></ol></div></details>
+</article></section>
+<footer><p>重新產生：先 Gradle <code>bootRun</code>（:8097），再執行 <code>.\docs\run-manual.ps1</code>；之後重新 <code>bootRun</code>（或 <code>processResources</code>）前台「操作手冊」就是新版。劇本在 <code>docs/manual/flows.mjs</code>；畫面元素改名時產生會失敗並留下 <code>shots/_fail-*.png</code>。</p>
+<p>orderId、行情數字是本次執行時抓到的值，每次重跑會不同。</p></footer>
+</div></body></html>
