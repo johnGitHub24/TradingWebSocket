@@ -171,6 +171,7 @@
     <p class="muted" style="margin:.4rem 0 0">gRPC 埠 <code>:9097</code>（瀏覽器無法直連；用整合測／grpcurl 練習）</p>
   </section>
   <link rel="stylesheet" href="/svp.css" />
+  <link rel="stylesheet" href="/story.css" />
   <script src="/service-verification-panel.js"></script>
 
   <div class="grid">
@@ -233,10 +234,93 @@
       <div class="log" id="grpc-log" data-testid="grpc-log"></div>
     </section>
   </div>
+
+  <section class="card story-panel" id="story-panel" data-testid="story-panel">
+    <h2>範例 ⇄ 程式 對照（操作直連程式 · 重點程式）</h2>
+    <p class="hint">依「連線 → 行情 → 下單推播 → gRPC → 錯誤 → 前端」分成六組（最後一組是前端 JS）。先看「你按了什麼、看到什麼」，右欄就是執行那一步的程式（<code>類別#方法</code>，滑過可看完整路徑）。點 <strong>▼ 重點程式</strong> 會展開<strong>程式流程圖、精華程式碼、實際數字案例表與補充說明</strong>；內容全放在 <code>story-code.json</code>，由 <code>StoryCodeMapTest</code>（STORY-001）守護，改方法名會被擋下。</p>
+
+    <details class="story" id="s1" open>
+      <summary>1. STOMP 連線與握手：從「連線 /ws」到心跳 ping／pong</summary>
+      <table class="story-table">
+        <thead><tr><th>#</th><th>你做了什麼／看到什麼</th><th>執行的程式</th></tr></thead>
+        <tbody>
+        <tr><td>1</td><td>按「連線 /ws」→ 瀏覽器用 SockJS 連 <code>/ws</code>，握手成功後徽章變 CONNECTED，才能訂閱與發送</td><td><code data-ref="config.WebSocketConfig#registerStompEndpoints"></code></td></tr>
+        <tr><td>2</td><td>目的地的規則：<code>/topic/*</code> 是「伺服器推給訂閱者」，<code>/app/*</code> 是「客戶端送進伺服器的處理方法」</td><td><code data-ref="config.WebSocketConfig#configureMessageBroker"></code></td></tr>
+        <tr><td>3</td><td>按「送 /app/ping」→ 伺服器把 <code>echo</code> 加上時間戳，回到 <code>/topic/pong</code>（心跳／連線確認）</td><td><code data-ref="websocket.AppMessageController#ping"></code></td></tr>
+        </tbody>
+      </table>
+    </details>
+
+    <details class="story" id="s2">
+      <summary>2. 行情：同一個 QuoteService，REST／STOMP／排程三個入口</summary>
+      <table class="story-table">
+        <thead><tr><th>#</th><th>你做了什麼／看到什麼</th><th>執行的程式</th></tr></thead>
+        <tbody>
+        <tr><td>1</td><td>按「REST 觸發 tick」→ <code>POST /api/v1/quotes/{symbol}/tick</code> 推進一筆價格，並廣播到 <code>/topic/quotes</code>，即時表跟著更新</td><td><code data-ref="quote.QuoteController#tickAndPush"></code> → <code data-ref="quote.QuoteService#nextTick"></code> → <code data-ref="push.QuotePushService#push"></code></td></tr>
+        <tr><td>2</td><td>價格怎麼算：隨機波動 ±0.2%、四捨五入到 2 位小數；買價／賣價以 0.05% 價差由最新價推出</td><td><code data-ref="quote.QuoteService#nextTick"></code> ／ <code data-ref="quote.QuoteService#toTick"></code></td></tr>
+        <tr><td>3</td><td>什麼都不按，即時表也會動：排程每秒替每個代號各推一筆</td><td><code data-ref="quote.MarketDataScheduler#publishTicks"></code></td></tr>
+        <tr><td>4</td><td>客戶端用 STOMP 送 <code>/app/quote/request</code>，要求「現在就推一筆」（不必等排程）</td><td><code data-ref="websocket.AppMessageController#requestQuote"></code></td></tr>
+        <tr><td>5</td><td>按「GET 最新價」→ 只讀、不推進價格；未知代號回 400</td><td><code data-ref="quote.QuoteController#get"></code> → <code data-ref="quote.QuoteService#getLatest"></code></td></tr>
+        </tbody>
+      </table>
+    </details>
+
+    <details class="story" id="s3">
+      <summary>3. 下單與狀態推播：REST 只回第一次，後面靠 STOMP 推</summary>
+      <table class="story-table">
+        <thead><tr><th>#</th><th>你做了什麼／看到什麼</th><th>執行的程式</th></tr></thead>
+        <tbody>
+        <tr><td>1</td><td>按「下單 BUY」→ <code>POST /api/v1/orders</code>；欄位格式不對（價格太小、數量 0…）直接 400</td><td><code data-ref="order.OrderController#place"></code> ／ <code data-ref="order.dto.OrderRequest"></code></td></tr>
+        <tr><td>2</td><td>建單：先驗證代號、產生 <code>ORD-XXXXXXXX</code>、存進記憶體，回 <code>201 ACCEPTED</code>，同時把 ACCEPTED 推到訂單主題</td><td><code data-ref="order.OrderService#place"></code> → <code data-ref="order.dto.OrderResponse#from"></code> → <code data-ref="push.OrderPushService#push"></code></td></tr>
+        <tr><td>3</td><td>約 0.4 秒後收到 PARTIAL（成交一半）、再 0.4 秒後收到 FILLED（全部成交），日誌逐行出現</td><td><code data-ref="order.OrderService#simulateFillAsync"></code> → <code data-ref="order.OrderService#applyPartial"></code> → <code data-ref="order.OrderService#applyFilled"></code> → <code data-ref="order.OrderRecord#applyFill"></code></td></tr>
+        <tr><td>4</td><td>用訂單編號查單：找得到回 200，找不到回 404</td><td><code data-ref="order.OrderController#get"></code> → <code data-ref="order.OrderService#find"></code></td></tr>
+        </tbody>
+      </table>
+    </details>
+
+    <details class="story" id="s4">
+      <summary>4. gRPC：同一個 QuoteService 的 Unary 與 Server Streaming</summary>
+      <table class="story-table">
+        <thead><tr><th>#</th><th>你做了什麼／看到什麼</th><th>執行的程式</th></tr></thead>
+        <tbody>
+        <tr><td>1</td><td>gRPC <code>GetQuote</code>（Unary）：一個請求、一個回應；未知代號回 <code>NOT_FOUND</code></td><td><code data-ref="grpc.QuoteGrpcService#getQuote"></code></td></tr>
+        <tr><td>2</td><td>gRPC <code>StreamQuotes</code>（Server Streaming）：一個請求、伺服器連續推多筆；<code>max_ticks</code> 預設 5、上限 50</td><td><code data-ref="grpc.QuoteGrpcService#streamQuotes"></code></td></tr>
+        <tr><td>3</td><td>領域物件 <code>QuoteTick</code> 轉成 protobuf 回應：金額用字串，避免浮點誤差</td><td><code data-ref="grpc.QuoteGrpcService#toReply"></code></td></tr>
+        </tbody>
+      </table>
+    </details>
+
+    <details class="story" id="s5">
+      <summary>5. 錯誤處理：HTTP 一律回同一種 JSON</summary>
+      <table class="story-table">
+        <thead><tr><th>#</th><th>你做了什麼／看到什麼</th><th>執行的程式</th></tr></thead>
+        <tbody>
+        <tr><td>1</td><td>未知代號（<code>IllegalArgumentException</code>）→ 400，<code>error=BAD_REQUEST</code></td><td><code data-ref="common.GlobalExceptionHandler#badRequest"></code></td></tr>
+        <tr><td>2</td><td>下單欄位驗證失敗（Bean Validation）→ 400，<code>error=VALIDATION</code>，訊息帶欄位名稱</td><td><code data-ref="common.GlobalExceptionHandler#validation"></code></td></tr>
+        </tbody>
+      </table>
+    </details>
+
+    <details class="story" id="s6">
+      <summary>6. 前端：本頁每一顆按鈕怎麼運作（原生 JS，無 npm）</summary>
+      <table class="story-table">
+        <thead><tr><th>#</th><th>你做了什麼／看到什麼</th><th>執行的程式</th></tr></thead>
+        <tbody>
+        <tr data-peek="doc:fe-connect"><td>1</td><td>按「連線 /ws」「斷線」→ SockJS＋STOMP 連線、訂閱 <code>/topic/quotes</code>、<code>/topic/pong</code>，徽章同步變色</td><td><code>app.js</code>：<code>connect()</code>／<code>disconnect()</code></td></tr>
+        <tr data-peek="doc:fe-order"><td>2</td><td>按「下單 BUY」→ 先 REST、等回應後才訂閱該單主題，日誌逐行顯示狀態</td><td><code>app.js</code>：<code>placeOrder()</code></td></tr>
+        <tr data-peek="doc:fe-quote"><td>3</td><td>即時行情表：每個代號只留最新一筆；「REST 觸發 tick」「GET 最新價」兩個按鈕</td><td><code>app.js</code>：<code>renderQuotes()</code>／<code>tick()</code>／<code>restQuote()</code></td></tr>
+        <tr data-peek="doc:fe-trace"><td>4</td><td>滑鼠移到功能鈕 → 浮出「入口 → Controller → Service」呼叫鏈（hover tip）</td><td><code>ws-trace.js</code>：<code>buildTrace()</code> ＋ <code>code-trace.json</code></td></tr>
+        <tr data-peek="doc:fe-peek"><td>5</td><td>點「▼ 重點程式」→ 展開流程圖、程式摘錄、案例表、補充說明（就是這個面板）</td><td><code>story-peek.js</code> ＋ <code>story-code.json</code></td></tr>
+        </tbody>
+      </table>
+    </details>
+  </section>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
 <script type="module" src="/app.js"></script>
+<script src="/story-ref.js"></script>
+<script src="/story-peek.js"></script>
 </body>
 </html>

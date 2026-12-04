@@ -1,0 +1,2132 @@
+{
+  "_說明": "範例 ⇄ 程式 對照的重點程式資料（單一資料來源）。key＝pkg.Class#method（Java，pkg 為 com.trading.ws. 之後的部分）｜pkg.Class（類別）｜doc:xxx（前端／非 Java，需 label）。由 story-peek.js 讀取並渲染；StoryCodeMapTest（STORY-001）會檢查 key 與頁面對得上、Java 方法存在、flow 與 cases 結構正確。",
+  "snippets": {
+    "config.WebSocketConfig#registerStompEndpoints": {
+      "title": "註冊握手端點 /ws（含 SockJS 降級）",
+      "flow": [
+        "flowchart LR",
+        "  A[\"瀏覽器 new SockJS('/ws')\"] --> B[\"HTTP 握手<br/>升級成 WebSocket\"]",
+        "  B -->|\"成功\"| C([\"STOMP CONNECTED\"]):::ok",
+        "  B -->|\"瀏覽器或代理不支援 WebSocket\"| D[\"SockJS 降級<br/>改用其他備援傳輸\"]",
+        "  D --> C"
+      ],
+      "code": [
+        "@Override",
+        "public void registerStompEndpoints(StompEndpointRegistry registry) {",
+        "    registry.addEndpoint(\"/ws\")                 // 瀏覽器連線的握手網址：http://localhost:8097/ws",
+        "            .setAllowedOriginPatterns(\"*\")      // 允許任何來源的網頁連入（只適合 Demo，正式要收斂成白名單）",
+        "            .withSockJS();                      // 不支援 WebSocket 時自動降級（SockJS 相容層）",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "目的地一覽：握手只發生一次，之後全靠「目的地」分流",
+          "headers": [
+            "項目",
+            "值",
+            "說明"
+          ],
+          "rows": [
+            [
+              "握手端點",
+              "/ws",
+              "瀏覽器 new SockJS('/ws')，只在連線時用一次"
+            ],
+            [
+              "客戶端送進來",
+              "/app/ping、/app/quote/request",
+              "進入 @MessageMapping 方法處理"
+            ],
+            [
+              "伺服器推出去",
+              "/topic/quotes、/topic/pong、/topic/orders/{orderId}",
+              "訂閱者收到"
+            ],
+            [
+              "允許來源",
+              "*（任何網頁）",
+              "Demo 的設定；正式環境要改成明確的網域清單"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "note": "連線建立後，所有 STOMP 訊息都走同一條連線；用目的地（destination）決定這則訊息給誰、由誰處理。"
+        }
+      ],
+      "notes": [
+        "WebSocket 是傳輸通道；STOMP 在上面加上「目的地」的語意（訂閱／發送），所以同一條連線可以同時收行情與訂單狀態。",
+        "withSockJS()：SockJS 是「能用 WebSocket 就用，不行就降級」的相容層；前端因此用 SockJS 連線，而不是原生 WebSocket。",
+        "setAllowedOriginPatterns(\"*\") 讓任何網頁都能連進來，這是 Demo 方便；正式環境要列出可信網域，否則別的網站的腳本也能連。"
+      ]
+    },
+    "config.WebSocketConfig#configureMessageBroker": {
+      "title": "兩個前綴：/topic 是廣播、/app 進處理方法",
+      "flow": [
+        "flowchart TD",
+        "  A([\"客戶端送 /app/ping\"]) --> B{\"目的地前綴是 /app?\"}",
+        "  B -->|\"是\"| C[\"交給 @MessageMapping 方法<br/>AppMessageController#ping\"]",
+        "  B -->|\"否\"| H[\"不是應用處理的目的地\"]",
+        "  C --> D[\"回傳值經 @SendTo<br/>送到 /topic/pong\"]",
+        "  D --> E{\"目的地前綴是 /topic?\"}",
+        "  E -->|\"是\"| F[\"簡易 Broker<br/>轉給所有訂閱者\"]:::io",
+        "  F --> G([\"訂閱 /topic/pong 的瀏覽器收到\"]):::ok"
+      ],
+      "code": [
+        "@Override",
+        "public void configureMessageBroker(MessageBrokerRegistry registry) {",
+        "    registry.enableSimpleBroker(\"/topic\");              // 內建「記憶體廣播站」：/topic 開頭的訊息轉給所有訂閱者",
+        "    registry.setApplicationDestinationPrefixes(\"/app\"); // /app 開頭的訊息先交給 @MessageMapping 方法處理",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "目的地走向：誰發、發到哪、先到哪裡、之後怎麼走",
+          "headers": [
+            "誰發",
+            "目的地",
+            "先到哪裡",
+            "之後"
+          ],
+          "rows": [
+            [
+              "客戶端",
+              "/app/ping",
+              "AppMessageController#ping（@MessageMapping(\"ping\")）",
+              "回傳值經 @SendTo 送到 /topic/pong"
+            ],
+            [
+              "客戶端",
+              "/app/quote/request",
+              "AppMessageController#requestQuote",
+              "沒有 @SendTo；方法內自己呼叫 QuotePushService 推到 /topic/quotes"
+            ],
+            [
+              "伺服器（排程／REST）",
+              "/topic/quotes",
+              "直接進簡易 Broker",
+              "所有訂閱 /topic/quotes 的瀏覽器都收到"
+            ],
+            [
+              "伺服器（下單狀態）",
+              "/topic/orders/ORD-3F9A12BC",
+              "直接進簡易 Broker",
+              "只有訂閱這個訂單主題的連線收到"
+            ]
+          ],
+          "emphasis": [
+            0
+          ]
+        }
+      ],
+      "notes": [
+        "/app 是「請伺服器做事」的入口，/topic 是「伺服器對外廣播」的出口；兩個前綴把方向分清楚。",
+        "簡易 Broker 跑在這個程式的記憶體裡：單機夠用；若有多個實例要互相轉發，要改接外部 Broker（STOMP relay 到 RabbitMQ 之類）。",
+        "這個類別只決定前綴；訊息內容與授權不在這裡處理。"
+      ]
+    },
+    "websocket.AppMessageController#ping": {
+      "title": "心跳：收到 /app/ping，回 /topic/pong",
+      "flow": [
+        "flowchart TD",
+        "  A([\"客戶端送 /app/ping<br/>body: echo=hello\"]) --> B{\"body 是 null?\"}",
+        "  B -->|\"是\"| C[\"echo = 空字串\"]",
+        "  B -->|\"否\"| D[\"echo = body 的 echo<br/>沒填就用 pong\"]",
+        "  C --> E[\"回傳 echo 與目前時間 ts\"]",
+        "  D --> E",
+        "  E --> F([\"@SendTo /topic/pong<br/>廣播給訂閱者\"]):::ok"
+      ],
+      "code": [
+        "@MessageMapping(\"ping\")      // 對應客戶端送到 /app/ping",
+        "@SendTo(\"/topic/pong\")       // 回傳值廣播到 /topic/pong（所有訂閱者都收到）",
+        "public Map<String, Object> ping(Map<String, String> body) {",
+        "    String echo = body == null ? \"\" : body.getOrDefault(\"echo\", \"pong\");   // 沒填就回 pong",
+        "    return Map.of(\"echo\", echo, \"ts\", System.currentTimeMillis());          // 加上伺服器時間戳",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "不同的 body 會得到什麼 echo",
+          "headers": [
+            "客戶端送的 body",
+            "echo",
+            "說明"
+          ],
+          "rows": [
+            [
+              "{\"echo\":\"hello\"}",
+              "hello",
+              "前端「送 /app/ping」按鈕送的就是這個"
+            ],
+            [
+              "{}（沒有 echo 欄位）",
+              "pong",
+              "getOrDefault 補預設值"
+            ],
+            [
+              "沒有 body（null）",
+              "（空字串）",
+              "程式先判斷 null；null 時 echo 先設成空字串，不會再補成 pong"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "note": "回傳多了 ts（伺服器毫秒時間戳），前端日誌看到的是 pong ← {\"echo\":\"hello\",\"ts\":…}。要先訂閱 /topic/pong 才看得到。"
+        }
+      ],
+      "notes": [
+        "WS-002：確認連線與訂閱都通。回傳值因為有 @SendTo，會被送到 /topic/pong，所以前端要先訂閱它。",
+        "這是「請求—廣播」：回應不是只給發送者，而是給所有訂閱 /topic/pong 的連線。",
+        "Map.of 不能放 null：程式先把 body 的 null 處理成字串，再組回應。"
+      ]
+    },
+    "quote.QuoteController#tickAndPush": {
+      "title": "REST 觸發 STOMP：推進一筆價格並廣播",
+      "flow": [
+        "flowchart TD",
+        "  A([\"POST /api/v1/quotes/{symbol}/tick\"]) --> B[\"quoteService.nextTick(symbol)<br/>推進並取得新 tick\"]",
+        "  B -->|\"未知代號\"| X([\"IllegalArgumentException<br/>→ 400 BAD_REQUEST\"]):::err",
+        "  B --> C[\"quotePushService.push(tick)<br/>廣播到 /topic/quotes\"]:::io",
+        "  C --> D([\"200：pushed=true、topic、tick\"]):::ok"
+      ],
+      "code": [
+        "@PostMapping(\"/{symbol}/tick\")",
+        "public ResponseEntity<Map<String, Object>> tickAndPush(@PathVariable String symbol) {",
+        "    QuoteTick tick = quoteService.nextTick(symbol);   // 推進一筆模擬價格（未知代號會丟例外 → 400）",
+        "    quotePushService.push(tick);                      // 廣播給所有訂閱 /topic/quotes 的瀏覽器",
+        "    return ResponseEntity.ok(Map.of(",
+        "            \"pushed\", true,                           // 告訴呼叫者「已送出」",
+        "            \"topic\", QuotePushService.TOPIC_QUOTES,   // 要聽哪個主題",
+        "            \"tick\", tick));                           // 這一筆的內容",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "回應內容（呼叫者看到的）與廣播內容（訂閱者看到的）",
+          "headers": [
+            "項目",
+            "範例值",
+            "意義"
+          ],
+          "rows": [
+            [
+              "HTTP 回應 pushed",
+              "true",
+              "已送出廣播"
+            ],
+            [
+              "HTTP 回應 topic",
+              "/topic/quotes",
+              "訂閱者要聽的主題"
+            ],
+            [
+              "HTTP 回應 tick",
+              "AAPL：bid 190.19、ask 190.39、last 190.29",
+              "這次推進後的新價（隨機，數字每次不同）"
+            ],
+            [
+              "廣播（所有訂閱者）",
+              "同一筆 tick 的 JSON",
+              "即時表因此更新，不必再呼叫 REST"
+            ],
+            [
+              "未知代號 XXX",
+              "400，error=BAD_REQUEST，message=未知代號: XXX",
+              "不會廣播任何東西"
+            ]
+          ],
+          "emphasis": [
+            3
+          ],
+          "danger": [
+            4
+          ]
+        }
+      ],
+      "notes": [
+        "WS-003 輔助：用按鈕或 curl 就能驗證 STOMP 推播，不必等排程。",
+        "一個動作兩個結果：HTTP 回應給呼叫者、廣播給所有訂閱者。",
+        "Controller 只轉接；價格怎麼算在 QuoteService，怎麼推在 QuotePushService。"
+      ]
+    },
+    "quote.QuoteService#nextTick": {
+      "title": "模擬行情：每次最多漲跌 0.2%，四捨五入到 2 位小數",
+      "flow": [
+        "flowchart TD",
+        "  A([\"nextTick(symbol)\"]) --> B[\"requireKnown<br/>未知代號丟例外\"]",
+        "  B --> C[\"prev = 目前最新價\"]",
+        "  C --> D[\"factor = 1 + (隨機數 − 0.5) × 0.004<br/>範圍 0.998 ~ 1.002\"]",
+        "  D --> E[\"next = prev × factor<br/>setScale(2, HALF_UP)\"]",
+        "  E --> F{\"next < 0.01?\"}",
+        "  F -->|\"是\"| G[\"next = 0.01<br/>價格下限\"]",
+        "  F -->|\"否\"| H",
+        "  G --> H[(\"lastPrices.put(symbol, next)\")]:::db",
+        "  H --> I[\"toTick(symbol, next)\"]",
+        "  I --> R([\"回傳 QuoteTick\"]):::ok"
+      ],
+      "code": [
+        "public QuoteTick nextTick(String symbol) {",
+        "    String key = requireKnown(symbol);                    // 未知代號 → IllegalArgumentException",
+        "    BigDecimal prev = lastPrices.get(key);",
+        "    double factor = 1.0 + (ThreadLocalRandom.current().nextDouble() - 0.5) * 0.004;   // 隨機比例：0.998 ~ 1.002",
+        "    BigDecimal next = prev.multiply(BigDecimal.valueOf(factor)).setScale(2, RoundingMode.HALF_UP);  // 乘完立刻收成 2 位小數",
+        "    if (next.compareTo(BigDecimal.valueOf(0.01)) < 0) {",
+        "        next = BigDecimal.valueOf(0.01);                  // 價格下限，避免算出 0 或負數",
+        "    }",
+        "    lastPrices.put(key, next);                            // 存成新的最新價",
+        "    return toTick(key, next);                             // 包成完整的一筆報價",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "隨機數怎麼變成漲跌幅（AAPL 前價 190.00）",
+          "headers": [
+            "隨機數（0 到 1）",
+            "(隨機數 − 0.5) × 0.004",
+            "factor",
+            "新價"
+          ],
+          "rows": [
+            [
+              "0.00",
+              "−0.002",
+              "0.998",
+              "189.62"
+            ],
+            [
+              "0.25",
+              "−0.001",
+              "0.999",
+              "189.81"
+            ],
+            [
+              "0.50",
+              "0",
+              "1.000",
+              "190.00"
+            ],
+            [
+              "0.75",
+              "+0.001",
+              "1.001",
+              "190.19"
+            ],
+            [
+              "接近 1.00（不含 1）",
+              "接近 +0.002",
+              "接近 1.002",
+              "接近 190.38"
+            ]
+          ],
+          "emphasis": [
+            2
+          ],
+          "note": "隨機數介於 0（含）與 1（不含）之間，所以單次漲跌幅最大約 ±0.2%。"
+        },
+        {
+          "title": "乘完的結果怎麼收成 2 位小數（setScale(2, HALF_UP)）",
+          "headers": [
+            "代號",
+            "前價",
+            "factor",
+            "乘積",
+            "收成 2 位後"
+          ],
+          "rows": [
+            [
+              "AAPL",
+              "190.00",
+              "1.0015",
+              "190.2850",
+              "190.29（第 3 位是 5，進位）"
+            ],
+            [
+              "AAPL",
+              "190.00",
+              "1.0012",
+              "190.2280",
+              "190.23（第 3 位是 8，進位）"
+            ],
+            [
+              "TSLA",
+              "250.00",
+              "1.0007",
+              "250.1750",
+              "250.18（第 3 位是 5，進位）"
+            ],
+            [
+              "2330",
+              "900.00",
+              "0.9985",
+              "898.6500",
+              "898.65（剛好 2 位，不用進位）"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "note": "double 只用來產生「隨機比例」；價格本身一律用 BigDecimal 儲存與運算，乘完立刻 setScale，避免位數越滾越長。"
+        }
+      ],
+      "notes": [
+        "模擬行情，不接真實交易所：每次推進價格最多漲跌約 0.2%。REST／STOMP／gRPC 三個出口都呼叫這個方法，定價邏輯只有一份。",
+        "ConcurrentHashMap 的 put 是安全的，但「讀 prev → 計算 → 寫回」整段不是原子操作：排程與 HTTP 同時推進同一個代號時，可能互相覆蓋。Demo 可接受，正式行情要加鎖或單一寫入者。",
+        "價格下限 0.01：避免波動把價格算成 0 或負數。"
+      ]
+    },
+    "quote.QuoteService#toTick": {
+      "title": "把最新價包成完整報價：買價、賣價、最新價、時間",
+      "flow": [
+        "flowchart TD",
+        "  A([\"toTick(symbol, last)\"]) --> B[\"spread = last × 0.0005<br/>setScale(2, HALF_UP)\"]",
+        "  B --> C{\"spread < 0.01?\"}",
+        "  C -->|\"是\"| D[\"spread = 0.01<br/>最小價差\"]",
+        "  C -->|\"否\"| E",
+        "  D --> E[\"bid = last − spread<br/>ask = last + spread\"]",
+        "  E --> R([\"QuoteTick(symbol, bid, ask, last, 現在毫秒)\"]):::ok"
+      ],
+      "code": [
+        "private QuoteTick toTick(String symbol, BigDecimal last) {",
+        "    BigDecimal spread = last.multiply(BigDecimal.valueOf(0.0005)).setScale(2, RoundingMode.HALF_UP);  // 價差 = 最新價的 0.05%",
+        "    if (spread.compareTo(BigDecimal.valueOf(0.01)) < 0) {",
+        "        spread = BigDecimal.valueOf(0.01);               // 至少 0.01，避免低價股買賣價一樣",
+        "    }",
+        "    return new QuoteTick(",
+        "            symbol,",
+        "            last.subtract(spread),                       // 買價 bid",
+        "            last.add(spread),                            // 賣價 ask",
+        "            last,                                        // 最新成交價",
+        "            System.currentTimeMillis());                 // 產生時間（伺服器時間）",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "不同最新價的買價／賣價",
+          "headers": [
+            "最新價 last",
+            "last × 0.0005",
+            "價差（收成 2 位，至少 0.01）",
+            "買價 bid",
+            "賣價 ask"
+          ],
+          "rows": [
+            [
+              "190.29",
+              "0.095145",
+              "0.10",
+              "190.19",
+              "190.39"
+            ],
+            [
+              "250.00",
+              "0.125",
+              "0.13（剛好 5，進位）",
+              "249.87",
+              "250.13"
+            ],
+            [
+              "900.00",
+              "0.45",
+              "0.45",
+              "899.55",
+              "900.45"
+            ],
+            [
+              "5.00",
+              "0.0025",
+              "0.00 → 拉到下限 0.01",
+              "4.99",
+              "5.01"
+            ]
+          ],
+          "emphasis": [
+            3
+          ],
+          "note": "價差取「比例算出的值」與「最小跳動 0.01」兩者較大者；所以低價股也一定有買賣價差。"
+        }
+      ],
+      "notes": [
+        "toTick 是 private：把「一個最新價」包成完整報價。所有出口都經過它，格式一致。",
+        "QuoteTick 是 record（不可變值物件）：推播出去之後，價格再變也不會改動已送出的那一筆。",
+        "tsEpochMs 是伺服器產生報價的時間，不是真實交易所的事件時間。"
+      ]
+    },
+    "push.QuotePushService#push": {
+      "title": "行情廣播出口：全部來源都走這一個 push",
+      "flow": [
+        "flowchart LR",
+        "  A[\"MarketDataScheduler<br/>QuoteController#tickAndPush<br/>AppMessageController#requestQuote\"] --> B[\"QuotePushService.push(tick)\"]",
+        "  B --> C[\"convertAndSend('/topic/quotes', tick)<br/>Jackson 轉成 JSON\"]:::io",
+        "  C --> D[\"簡易 Broker\"]",
+        "  D --> E([\"所有訂閱者的 onmessage\"]):::ok"
+      ],
+      "code": [
+        "public static final String TOPIC_QUOTES = \"/topic/quotes\";",
+        "",
+        "public void push(QuoteTick tick) {",
+        "    messagingTemplate.convertAndSend(TOPIC_QUOTES, tick);   // 物件 → JSON → 廣播給所有訂閱者",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "廣播出去的 JSON 長什麼樣",
+          "headers": [
+            "欄位",
+            "範例",
+            "型別提醒"
+          ],
+          "rows": [
+            [
+              "symbol",
+              "\"AAPL\"",
+              "字串"
+            ],
+            [
+              "bid／ask／last",
+              "190.19／190.39／190.29",
+              "BigDecimal 被序列化成 JSON「數字」；瀏覽器 JS 讀成 double，只拿來顯示可以，不能拿去做金額運算"
+            ],
+            [
+              "tsEpochMs",
+              "毫秒時間戳",
+              "long"
+            ]
+          ],
+          "emphasis": [
+            1
+          ],
+          "note": "gRPC 出口把金額改成字串（見 QuoteGrpcService#toReply），就是為了避開「數字被當成浮點數」的問題。"
+        }
+      ],
+      "notes": [
+        "三個來源（排程、REST tick、STOMP quote/request）都呼叫同一個 push，前端只要訂閱 /topic/quotes，不必知道是誰觸發。",
+        "SimpMessagingTemplate.convertAndSend 會用 Jackson 把物件轉成 JSON，再交給簡易 Broker。",
+        "這個類別只負責「送出去」：不產生價格，也不決定要不要推。"
+      ]
+    },
+    "quote.MarketDataScheduler#publishTicks": {
+      "title": "行情泵：排程每輪替每個代號各推一筆",
+      "flow": [
+        "flowchart TD",
+        "  A([\"@Scheduled fixedDelay<br/>預設 1000ms\"]) --> B[\"取得所有代號<br/>AAPL、TSLA、2330\"]",
+        "  B --> C{\"還有下一個代號?\"}",
+        "  C -->|\"是\"| D[\"nextTick(symbol)\"]",
+        "  D --> E[\"push(tick) → /topic/quotes\"]:::io",
+        "  E --> C",
+        "  C -->|\"否\"| F([\"本輪結束，等一個間隔再開始下一輪\"]):::ok"
+      ],
+      "code": [
+        "@Scheduled(fixedDelayString = \"${trading.market.tick-interval-ms:1000}\")   // 預設每輪結束後再等 1000ms",
+        "public void publishTicks() {",
+        "    for (String symbol : quoteService.listSymbols()) {",
+        "        QuoteTick tick = quoteService.nextTick(symbol);   // 推進價格",
+        "        quotePushService.push(tick);                      // 廣播",
+        "    }",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "間隔設定與訊息量（3 個代號）",
+          "headers": [
+            "trading.market.tick-interval-ms",
+            "每輪推送",
+            "約每秒幾則廣播"
+          ],
+          "rows": [
+            [
+              "1000（預設）",
+              "3 則（AAPL、TSLA、2330 各一）",
+              "約 3 則"
+            ],
+            [
+              "500",
+              "3 則",
+              "約 6 則"
+            ],
+            [
+              "200",
+              "3 則",
+              "約 15 則"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "note": "fixedDelay 是「上一輪做完才開始計時」，所以實際略少於上表；測試用的設定會把間隔拉長，避免排程廣播干擾斷言。"
+        }
+      ],
+      "notes": [
+        "模擬交易所的行情泵：讓 Demo 不需要外部行情源，打開頁面就有即時表。",
+        "間隔由 trading.market.tick-interval-ms 控制；用 fixedDelay（做完再等）而不是 fixedRate，避免上一輪還沒做完又疊上下一輪。",
+        "代號清單來自 trading.market.symbols，新增代號不必改這裡。"
+      ]
+    },
+    "websocket.AppMessageController#requestQuote": {
+      "title": "客戶端用 STOMP 要求「現在就推一筆」",
+      "flow": [
+        "flowchart TD",
+        "  A([\"客戶端送 /app/quote/request<br/>body: symbol\"]) --> B{\"body 是 null?\"}",
+        "  B -->|\"是\"| C[\"symbol = AAPL\"]",
+        "  B -->|\"否\"| D[\"symbol = body 的 symbol 轉大寫<br/>沒填用 AAPL\"]",
+        "  C --> E[\"quoteService.nextTick(symbol)\"]",
+        "  D --> E",
+        "  E -->|\"成功\"| F[\"quotePushService.push(tick)<br/>廣播 /topic/quotes\"]:::io",
+        "  E -->|\"未知代號\"| X([\"丟 IllegalArgumentException<br/>沒有任何回覆\"]):::err"
+      ],
+      "code": [
+        "@MessageMapping(\"quote/request\")      // 對應客戶端送到 /app/quote/request；沒有 @SendTo＝不直接回覆",
+        "public void requestQuote(Map<String, String> body) {",
+        "    String symbol = body == null ? \"AAPL\" : body.getOrDefault(\"symbol\", \"AAPL\");",
+        "    symbol = symbol.toUpperCase(Locale.ROOT);          // 大小寫不拘",
+        "    QuoteTick tick = quoteService.nextTick(symbol);    // 推進一筆",
+        "    quotePushService.push(tick);                       // 廣播給所有訂閱者（不只是發送者）",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "不同的 body 會推哪個代號",
+          "headers": [
+            "客戶端送的 body",
+            "實際推的代號",
+            "說明"
+          ],
+          "rows": [
+            [
+              "沒有 body（null）",
+              "AAPL",
+              "預設代號"
+            ],
+            [
+              "{\"symbol\":\"tsla\"}",
+              "TSLA",
+              "先轉大寫"
+            ],
+            [
+              "{}",
+              "AAPL",
+              "沒填 symbol，用預設"
+            ],
+            [
+              "{\"symbol\":\"XXX\"}",
+              "（不推）",
+              "nextTick 丟 IllegalArgumentException；GlobalExceptionHandler 只管 HTTP，這裡沒有對應處理，客戶端收不到錯誤訊息"
+            ]
+          ],
+          "emphasis": [
+            1
+          ],
+          "danger": [
+            3
+          ]
+        }
+      ],
+      "notes": [
+        "沒有 @SendTo：這個方法不是「回覆」，而是「請伺服器現在推一筆廣播」，所有訂閱 /topic/quotes 的人都會收到。",
+        "和 REST tick 殊途同歸：兩者都是 nextTick 加 push，只是入口一個是 HTTP、一個是 STOMP。",
+        "GlobalExceptionHandler 是 @RestControllerAdvice，只處理 HTTP；STOMP 方法丟例外要另外用 @MessageExceptionHandler，本倉目前沒有。"
+      ]
+    },
+    "quote.QuoteController#get": {
+      "title": "讀最新價：只讀、不推進價格",
+      "flow": [
+        "flowchart TD",
+        "  A([\"GET /api/v1/quotes/{symbol}\"]) --> B[\"quoteService.getLatest(symbol)\"]",
+        "  B -->|\"已知代號\"| C([\"200：QuoteTick\"]):::ok",
+        "  B -->|\"未知代號\"| X([\"IllegalArgumentException<br/>→ 400 BAD_REQUEST\"]):::err"
+      ],
+      "code": [
+        "@GetMapping(\"/{symbol}\")",
+        "public QuoteTick get(@PathVariable String symbol) {",
+        "    return quoteService.getLatest(symbol);     // 只讀最新價；未知代號丟例外，由 GlobalExceptionHandler 轉成 400",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "不同代號的回應",
+          "headers": [
+            "請求",
+            "狀態",
+            "回應"
+          ],
+          "rows": [
+            [
+              "GET /api/v1/quotes/AAPL",
+              "200",
+              "QuoteTick（不會推進價格）"
+            ],
+            [
+              "GET /api/v1/quotes/aapl",
+              "200",
+              "大小寫不拘（Service 會轉大寫）"
+            ],
+            [
+              "GET /api/v1/quotes/XXX",
+              "400",
+              "{\"error\":\"BAD_REQUEST\",\"message\":\"未知代號: XXX\"}（注意是 400，不是 404）"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "danger": [
+            2
+          ],
+          "note": "同樣是「找不到」，查單 GET /api/v1/orders/{id} 回 404，查行情卻回 400：因為行情的未知代號是丟 IllegalArgumentException，被統一轉成 400。"
+        }
+      ],
+      "notes": [
+        "QUOTE-001：和 /tick 對照——/tick 會推進價格並廣播，這支只讀。",
+        "gRPC 的 GetQuote 與這支共用 QuoteService#getLatest；差別只在回應格式與錯誤碼（gRPC 是 NOT_FOUND）。"
+      ]
+    },
+    "quote.QuoteService#getLatest": {
+      "title": "讀取目前最新價（不推進模擬）",
+      "flow": [
+        "flowchart TD",
+        "  A([\"getLatest(symbol)\"]) --> B[\"requireKnown(symbol)<br/>轉大寫、確認存在\"]",
+        "  B -->|\"不存在\"| X([\"IllegalArgumentException<br/>未知代號\"]):::err",
+        "  B -->|\"存在\"| C[\"last = lastPrices.get(key)\"]",
+        "  C --> D[\"toTick(key, last)\"]",
+        "  D --> R([\"回傳 QuoteTick\"]):::ok"
+      ],
+      "code": [
+        "public QuoteTick getLatest(String symbol) {",
+        "    String key = requireKnown(symbol);       // 轉大寫；不存在就丟 IllegalArgumentException",
+        "    BigDecimal last = lastPrices.get(key);   // 讀目前最新價（不改它）",
+        "    return toTick(key, last);                // 包成完整報價",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "連續讀取：價格與時間戳的變化",
+          "headers": [
+            "動作",
+            "last",
+            "tsEpochMs"
+          ],
+          "rows": [
+            [
+              "第 1 次 GET",
+              "190.29",
+              "T1"
+            ],
+            [
+              "第 2 次 GET（中間沒有人 tick）",
+              "190.29（沒變）",
+              "T2，比 T1 晚（toTick 每次都取現在時間）"
+            ],
+            [
+              "有人 POST /tick 之後再 GET",
+              "新價（例如 190.19 或 190.38）",
+              "T3"
+            ]
+          ],
+          "emphasis": [
+            1
+          ],
+          "note": "價格只有 nextTick 會改；getLatest 重複呼叫只會得到同一個 last，但時間戳是「這次組報價的時間」。"
+        }
+      ],
+      "notes": [
+        "REST 的 GET 與 gRPC 的 GetQuote 共用這個方法，確保兩個協定看到同一個價格。",
+        "未知代號用 IllegalArgumentException 表達：HTTP 層轉 400，gRPC 層轉 NOT_FOUND，各協定自己決定錯誤碼。"
+      ]
+    },
+    "order.OrderController#place": {
+      "title": "REST 下單入口：回 201 ACCEPTED，後續狀態靠 STOMP",
+      "flow": [
+        "flowchart TD",
+        "  A([\"POST /api/v1/orders<br/>JSON body\"]) --> B[\"@Valid 驗證 OrderRequest\"]",
+        "  B -->|\"格式不對\"| X([\"400 VALIDATION\"]):::err",
+        "  B -->|\"通過\"| C[\"orderService.place(request)\"]",
+        "  C -->|\"未知代號\"| Y([\"400 BAD_REQUEST\"]):::err",
+        "  C --> D([\"201 Created：OrderResponse<br/>status = ACCEPTED\"]):::ok"
+      ],
+      "code": [
+        "@PostMapping",
+        "public ResponseEntity<OrderResponse> place(@Valid @RequestBody OrderRequest request) {   // @Valid：先過 Bean Validation",
+        "    return ResponseEntity.status(HttpStatus.CREATED)                                      // 建立成功回 201（不是 200）",
+        "            .body(orderService.place(request));                                           // 內容是 ACCEPTED 快照",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "201 回應的內容（數量 10 的一張買單）",
+          "headers": [
+            "欄位",
+            "範例值",
+            "說明"
+          ],
+          "rows": [
+            [
+              "orderId",
+              "ORD-3F9A12BC",
+              "\"ORD-\" 加上 UUID 前 8 碼（大寫）"
+            ],
+            [
+              "symbol／side",
+              "AAPL／BUY",
+              "前端目前固定送 BUY"
+            ],
+            [
+              "price",
+              "100",
+              "限價；本倉不撮合，價格只被記錄"
+            ],
+            [
+              "quantity／filledQuantity",
+              "10／0",
+              "剛建立，還沒有成交"
+            ],
+            [
+              "status",
+              "ACCEPTED",
+              "REST 只會拿到這一個狀態；PARTIAL、FILLED 之後由 STOMP 推播"
+            ]
+          ],
+          "emphasis": [
+            4
+          ],
+          "note": "想看到後續狀態，要在拿到 orderId 之後訂閱 /topic/orders/{orderId}（前端 placeOrder() 就是這樣做）。"
+        }
+      ],
+      "notes": [
+        "ORDER-001：REST 負責「受理」，狀態生命週期（PARTIAL → FILLED）由伺服器主動推播，避免前端一直輪詢。",
+        "Controller 只轉接；建單、模擬成交、推播都在 OrderService。",
+        "@Valid 把格式檢查擋在 Controller 之前：進到 Service 的請求一定符合 OrderRequest 的格式條件。"
+      ]
+    },
+    "order.dto.OrderRequest": {
+      "title": "下單請求 DTO：用註解擋掉壞資料",
+      "flow": [
+        "flowchart TD",
+        "  A([\"POST /api/v1/orders<br/>JSON body\"]) --> B[\"@Valid 觸發 Bean Validation\"]",
+        "  B --> C{\"symbol 不空白？side 非 null？<br/>price ≥ 0.01？quantity ≥ 1？\"}",
+        "  C -->|\"全部通過\"| D[\"進 OrderController#place\"]:::ok",
+        "  C -->|\"任一不符\"| X[\"MethodArgumentNotValidException\"]",
+        "  X --> Y([\"GlobalExceptionHandler#validation<br/>400 VALIDATION\"]):::err"
+      ],
+      "code": [
+        "public record OrderRequest(",
+        "        @NotBlank String symbol,                        // 代號不可空白",
+        "        @NotNull OrderSide side,                        // 方向必填：BUY 或 SELL",
+        "        @NotNull @DecimalMin(\"0.01\") BigDecimal price,  // 限價至少 0.01；用 BigDecimal，不用 double",
+        "        @Min(1) int quantity                            // 數量至少 1",
+        ") {",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "不同的請求會被哪個條件擋下",
+          "headers": [
+            "請求",
+            "哪個條件擋下",
+            "結果"
+          ],
+          "rows": [
+            [
+              "AAPL／BUY／價格 100／數量 10",
+              "全部通過",
+              "201 ACCEPTED"
+            ],
+            [
+              "價格 0",
+              "@DecimalMin(\"0.01\")",
+              "400，error=VALIDATION，message 以 price: 開頭"
+            ],
+            [
+              "數量 0",
+              "@Min(1)",
+              "400，error=VALIDATION，message 以 quantity: 開頭"
+            ],
+            [
+              "代號是空字串",
+              "@NotBlank",
+              "400，error=VALIDATION，message 以 symbol: 開頭"
+            ],
+            [
+              "沒有 side",
+              "@NotNull",
+              "400，error=VALIDATION，message 以 side: 開頭"
+            ],
+            [
+              "代號 XXX（格式正確）",
+              "驗證只看格式，不管代號存不存在",
+              "通過驗證；進 Service 才被擋：400，error=BAD_REQUEST，message=未知代號: XXX"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "danger": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "note": "驗證只看「格式」；業務規則（代號是否存在）在 OrderService。同時有多個欄位錯誤時，回應只帶第一個欄位的訊息。"
+        }
+      ],
+      "notes": [
+        "DTO 是 record（不可變）：請求一進來就成形，不會在處理途中被改。",
+        "price 用 BigDecimal 而不是 double：金額不用二進位浮點數，避免 0.1 + 0.2 ≠ 0.3 這類誤差。",
+        "註解寫在 record 的元件上，Spring 在 @Valid 時自動檢查；這裡不需要任何 if。"
+      ]
+    },
+    "order.OrderService#place": {
+      "title": "建單：驗證代號 → 存單 → 推 ACCEPTED → 排程模擬成交",
+      "flow": [
+        "flowchart TD",
+        "  A([\"place(request)\"]) --> B{\"代號存在？<br/>isKnownSymbol\"}",
+        "  B -->|\"否\"| X([\"IllegalArgumentException<br/>→ 400 未知代號\"]):::err",
+        "  B -->|\"是\"| C[\"id = ORD- 加 UUID 前 8 碼大寫\"]",
+        "  C --> D[\"new OrderRecord(...)<br/>status = ACCEPTED\"]",
+        "  D --> E[(\"orders.put(id, record)<br/>記憶體 Map\")]:::db",
+        "  E --> F[\"OrderResponse.from(record)<br/>不可變快照\"]",
+        "  F --> G[\"orderPushService.push(accepted)<br/>推 ACCEPTED\"]:::io",
+        "  G --> H[\"simulateFillAsync(id)<br/>另開虛擬執行緒\"]",
+        "  H --> R([\"回傳 accepted\"]):::ok"
+      ],
+      "code": [
+        "public OrderResponse place(OrderRequest request) {",
+        "    if (!quoteService.isKnownSymbol(request.symbol())) {",
+        "        throw new IllegalArgumentException(\"未知代號: \" + request.symbol());   // 先擋掉不存在的代號",
+        "    }",
+        "    String id = \"ORD-\" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();   // 伺服器產生訂單編號",
+        "    OrderRecord record = new OrderRecord(id, request.symbol().trim().toUpperCase(),",
+        "            request.side(), request.price(), request.quantity());                       // 初始狀態 ACCEPTED",
+        "    orders.put(id, record);                           // 只存在記憶體，重啟就消失",
+        "    OrderResponse accepted = OrderResponse.from(record);   // 取一份不可變快照",
+        "    orderPushService.push(accepted);                  // 推 ACCEPTED 到 /topic/orders/{id}",
+        "    simulateFillAsync(id);                            // 另開虛擬執行緒，稍後推 PARTIAL、FILLED",
+        "    return accepted;                                  // REST 只回這一份",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "同一張訂單，REST 呼叫者與 STOMP 訂閱者各自看到什麼（數量 10）",
+          "headers": [
+            "時間",
+            "事件",
+            "REST 呼叫者看到",
+            "訂閱 /topic/orders/ORD-… 的人看到"
+          ],
+          "rows": [
+            [
+              "t = 0",
+              "place 建單",
+              "201 ACCEPTED，已成交 0／10",
+              "ACCEPTED 推播，但前端要等 REST 回來才知道 orderId、才能訂閱，這一則已經錯過"
+            ],
+            [
+              "t ≈ 400 ms",
+              "applyPartial",
+              "—",
+              "PARTIAL，已成交 5／10"
+            ],
+            [
+              "t ≈ 800 ms",
+              "applyFilled",
+              "—",
+              "FILLED，已成交 10／10"
+            ]
+          ],
+          "emphasis": [
+            1,
+            2
+          ],
+          "danger": [
+            0
+          ],
+          "note": "orderId 是伺服器產生的，前端事先不可能訂閱；所以 ACCEPTED 這則推播天生會漏掉，REST 回應就是補這一次。"
+        }
+      ],
+      "notes": [
+        "編號是 \"ORD-\" 加 UUID 前 8 碼：夠 Demo 用，但 8 碼十六進位在大量資料下可能重複，正式系統要用完整 UUID 或資料庫序號。",
+        "先 put 進 Map、再推播、再排程成交：後面的執行緒一定找得到這張單。",
+        "只存記憶體（ConcurrentHashMap）：重啟就沒了；Demo 聚焦在推播，不碰資料庫。",
+        "價格只被記錄，不參與任何撮合：本倉的成交是按時間模擬，不是真的比價。"
+      ]
+    },
+    "order.OrderService#simulateFillAsync": {
+      "title": "用虛擬執行緒模擬成交：0.4 秒後 PARTIAL，再 0.4 秒後 FILLED",
+      "flow": [
+        "flowchart TD",
+        "  A([\"simulateFillAsync(orderId)\"]) --> B[\"Thread.startVirtualThread<br/>輕量虛擬執行緒，不佔住 HTTP 請求\"]",
+        "  B --> C[\"sleep 400ms\"]",
+        "  C --> D[\"applyPartial(orderId)\"]",
+        "  D --> E[\"sleep 400ms\"]",
+        "  E --> F[\"applyFilled(orderId)\"]",
+        "  F --> R([\"執行緒結束\"]):::ok",
+        "  C -->|\"被中斷\"| X[\"補回中斷旗標<br/>Thread.currentThread().interrupt()\"]:::err"
+      ],
+      "code": [
+        "private void simulateFillAsync(String orderId) {",
+        "    Thread.startVirtualThread(() -> {           // Java 21 虛擬執行緒：睡覺時不佔住作業系統執行緒",
+        "        try {",
+        "            Thread.sleep(400);",
+        "            applyPartial(orderId);              // 先成交一半 → 推播 PARTIAL",
+        "            Thread.sleep(400);",
+        "            applyFilled(orderId);               // 再全部成交 → 推播 FILLED",
+        "        } catch (InterruptedException e) {",
+        "            Thread.currentThread().interrupt(); // 被中斷時把旗標還回去，讓上層知道",
+        "        }",
+        "    });",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "為什麼要另開執行緒：兩種做法的差別",
+          "headers": [
+            "做法",
+            "HTTP 回應何時回來",
+            "說明"
+          ],
+          "rows": [
+            [
+              "直接在 place() 裡 sleep 兩次",
+              "約 0.8 秒之後",
+              "呼叫者被卡住，REST 就不再是「受理」而是「等到成交」"
+            ],
+            [
+              "startVirtualThread（本倉）",
+              "立刻回 201",
+              "sleep 發生在另一條虛擬執行緒；請求執行緒馬上釋放，後面的狀態靠 STOMP 推"
+            ]
+          ],
+          "emphasis": [
+            1
+          ]
+        }
+      ],
+      "notes": [
+        "教學用短延遲：真實系統是撮合引擎事件驅動，這裡只是用 sleep 讓你「看得到」狀態一步步推進。",
+        "虛擬執行緒（Java 21）很輕，睡覺時不佔 OS 執行緒；做這種「等一下再做」的事，比一個請求佔一條平台執行緒划算。",
+        "catch InterruptedException 一定要補回中斷旗標（interrupt()），不能吞掉，否則上層無法得知執行緒被要求停止。"
+      ]
+    },
+    "order.OrderService#applyPartial": {
+      "title": "部分成交：只有 ACCEPTED 的單才會變 PARTIAL，數量取一半（至少 1）",
+      "flow": [
+        "flowchart TD",
+        "  A([\"applyPartial(orderId)\"]) --> B{\"訂單存在<br/>且狀態是 ACCEPTED？\"}",
+        "  B -->|\"否\"| Z([\"什麼都不做\"]):::err",
+        "  B -->|\"是\"| C[\"partial = max(1, quantity / 2)<br/>整數除法\"]",
+        "  C --> D[\"record.applyFill(partial, PARTIAL)\"]",
+        "  D --> E[\"push(OrderResponse.from(record))\"]:::io",
+        "  E --> R([\"推播 PARTIAL\"]):::ok"
+      ],
+      "code": [
+        "private void applyPartial(String orderId) {",
+        "    OrderRecord record = orders.get(orderId);",
+        "    if (record == null || record.getStatus() != OrderStatus.ACCEPTED) {",
+        "        return;                                          // 只有剛受理的單才進入部分成交",
+        "    }",
+        "    int partial = Math.max(1, record.getQuantity() / 2); // 整數除法取一半，最少 1",
+        "    record.applyFill(partial, OrderStatus.PARTIAL);      // 累計成交量 = partial",
+        "    orderPushService.push(OrderResponse.from(record));   // 推播快照",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "不同數量會成交多少（quantity / 2 是整數除法）",
+          "headers": [
+            "quantity",
+            "quantity / 2",
+            "partial = max(1, …)",
+            "推播內容"
+          ],
+          "rows": [
+            [
+              "10",
+              "5",
+              "5",
+              "PARTIAL，已成交 5／10"
+            ],
+            [
+              "7",
+              "3（捨去小數）",
+              "3",
+              "PARTIAL，已成交 3／7"
+            ],
+            [
+              "2",
+              "1",
+              "1",
+              "PARTIAL，已成交 1／2"
+            ],
+            [
+              "1",
+              "0",
+              "1（被 max 拉到 1）",
+              "PARTIAL，已成交 1／1：已經全成交卻標 PARTIAL，0.4 秒後才補成 FILLED"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "danger": [
+            3
+          ],
+          "note": "數量 1 是個小怪點：程式保證「至少成交 1」，所以一股的單會先看到「PARTIAL 1／1」再看到 FILLED。"
+        }
+      ],
+      "notes": [
+        "狀態守門：只有 ACCEPTED 才能變 PARTIAL；同一張單被重複呼叫也不會重複推播。",
+        "推播前先把狀態改好、再取快照：訂閱者看到的永遠是「改完之後」的狀態。",
+        "成交量是「累計值」（applyFill 的第一個參數），不是「這次增加多少」。"
+      ]
+    },
+    "order.OrderService#applyFilled": {
+      "title": "全部成交：ACCEPTED 或 PARTIAL 都可以直接變 FILLED",
+      "flow": [
+        "flowchart TD",
+        "  A([\"applyFilled(orderId)\"]) --> B{\"訂單存在？\"}",
+        "  B -->|\"否\"| Z([\"什麼都不做\"]):::err",
+        "  B -->|\"是\"| C{\"狀態是 PARTIAL<br/>或 ACCEPTED？\"}",
+        "  C -->|\"否：已 FILLED 或 CANCELLED\"| Z",
+        "  C -->|\"是\"| D[\"record.applyFill(quantity, FILLED)\"]",
+        "  D --> E[\"push(OrderResponse.from(record))\"]:::io",
+        "  E --> R([\"推播 FILLED\"]):::ok"
+      ],
+      "code": [
+        "private void applyFilled(String orderId) {",
+        "    OrderRecord record = orders.get(orderId);",
+        "    if (record == null) {",
+        "        return;",
+        "    }",
+        "    if (record.getStatus() != OrderStatus.PARTIAL && record.getStatus() != OrderStatus.ACCEPTED) {",
+        "        return;                                          // 已經是 FILLED／CANCELLED 就不再處理",
+        "    }",
+        "    record.applyFill(record.getQuantity(), OrderStatus.FILLED);   // 累計成交量 = 全部數量",
+        "    orderPushService.push(OrderResponse.from(record));",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "目前狀態不同，applyFilled 會怎麼處理",
+          "headers": [
+            "目前狀態",
+            "會處理嗎",
+            "結果"
+          ],
+          "rows": [
+            [
+              "ACCEPTED（沒經過 PARTIAL）",
+              "會",
+              "直接變 FILLED，成交量＝全部數量"
+            ],
+            [
+              "PARTIAL",
+              "會",
+              "變 FILLED，成交量補滿"
+            ],
+            [
+              "FILLED",
+              "不會",
+              "直接 return，不重複推播"
+            ],
+            [
+              "CANCELLED",
+              "不會",
+              "已取消的單不能再成交（目前沒有取消 API，這個狀態是預留）"
+            ]
+          ],
+          "emphasis": [
+            1
+          ]
+        }
+      ],
+      "notes": [
+        "允許從 ACCEPTED 直接跳到 FILLED：就算部分成交那一步被略過，最終狀態仍然正確。",
+        "兩個 return 守門讓這個方法可以安全重複呼叫（不會重複推播 FILLED）。",
+        "CANCELLED 目前只存在於列舉中；沒有任何程式會把訂單改成 CANCELLED。"
+      ]
+    },
+    "order.OrderRecord#applyFill": {
+      "title": "更新成交進度與狀態（累計值，不做檢查）",
+      "flow": [
+        "flowchart TD",
+        "  A([\"applyFill(filledQty, newStatus)\"]) --> B[\"filledQuantity = filledQty<br/>覆蓋成累計值\"]",
+        "  B --> C[\"status = newStatus\"]",
+        "  C --> D[\"updatedAt = 現在\"]",
+        "  D --> R([\"完成：沒有任何檢查\"]):::ok"
+      ],
+      "code": [
+        "public void applyFill(int filledQty, OrderStatus newStatus) {",
+        "    this.filledQuantity = filledQty;        // 累計成交量（傳 10 代表「總共成交 10」）",
+        "    this.status = newStatus;                // 由呼叫者決定新狀態",
+        "    this.updatedAt = Instant.now();         // 記錄最後更新時間",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "一張數量 10 的單，欄位怎麼變",
+          "headers": [
+            "呼叫",
+            "filledQuantity",
+            "status",
+            "updatedAt"
+          ],
+          "rows": [
+            [
+              "建單（建構子）",
+              "0",
+              "ACCEPTED",
+              "等於 createdAt"
+            ],
+            [
+              "applyFill(5, PARTIAL)",
+              "5",
+              "PARTIAL",
+              "更新成現在"
+            ],
+            [
+              "applyFill(10, FILLED)",
+              "10",
+              "FILLED",
+              "再更新成現在"
+            ]
+          ],
+          "emphasis": [
+            1,
+            2
+          ]
+        }
+      ],
+      "notes": [
+        "OrderRecord 是可變實體：只由 OrderService 更新，對外一律用 OrderResponse 這種不可變快照。",
+        "這裡不檢查「成交量不可超過數量」或「狀態轉移是否合法」，由 Service 的 if 守門；Demo 簡化，正式實體應自己守規則。",
+        "欄位沒有 volatile 也沒有同步：虛擬執行緒寫、HTTP 執行緒讀，Demo 可接受，正式系統要處理可見性。"
+      ]
+    },
+    "order.dto.OrderResponse#from": {
+      "title": "把可變的訂單轉成不可變快照，推播與回應都用快照",
+      "flow": [
+        "flowchart TD",
+        "  A([\"OrderResponse.from(record)\"]) --> B[\"逐欄位複製<br/>orderId、symbol、side、price、<br/>quantity、filledQuantity、status、時間\"]",
+        "  B --> R([\"回傳 record 快照<br/>之後 OrderRecord 再變也不影響\"]):::ok"
+      ],
+      "code": [
+        "public static OrderResponse from(OrderRecord record) {",
+        "    return new OrderResponse(",
+        "            record.getOrderId(), record.getSymbol(), record.getSide(), record.getPrice(),",
+        "            record.getQuantity(), record.getFilledQuantity(),   // 此刻的成交量",
+        "            record.getStatus(),                                 // 此刻的狀態",
+        "            record.getCreatedAt(), record.getUpdatedAt());",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "可變的 OrderRecord 與已推出去的快照",
+          "headers": [
+            "時間",
+            "OrderRecord（會被更新）",
+            "推出去的 OrderResponse（快照）"
+          ],
+          "rows": [
+            [
+              "t = 0",
+              "ACCEPTED，0／10",
+              "快照 A：ACCEPTED，0／10"
+            ],
+            [
+              "t ≈ 400 ms",
+              "PARTIAL，5／10",
+              "快照 B：PARTIAL，5／10（快照 A 不會跟著變）"
+            ],
+            [
+              "t ≈ 800 ms",
+              "FILLED，10／10",
+              "快照 C：FILLED，10／10"
+            ]
+          ],
+          "emphasis": [
+            1
+          ],
+          "note": "每次推播都是「當下那一刻」的拷貝，所以訂閱者收到的順序與內容就是歷史，不會被後續更新改寫。"
+        }
+      ],
+      "notes": [
+        "record 天生不可變：推播序列化與 HTTP 回應序列化的當下，另一條執行緒再改 OrderRecord 也不會影響已取出的快照。",
+        "DTO 與實體分開：對外介面不暴露可變欄位，也不跟著實體的內部欄位一起變。"
+      ]
+    },
+    "push.OrderPushService#push": {
+      "title": "每張訂單一個主題：只推給訂閱那張單的人",
+      "flow": [
+        "flowchart LR",
+        "  A[\"OrderService<br/>建單、PARTIAL、FILLED\"] --> B[\"OrderPushService.push(order)\"]",
+        "  B --> C[\"convertAndSend(<br/>'/topic/orders/' + orderId, order)\"]:::io",
+        "  C --> D[\"簡易 Broker\"]",
+        "  D --> E([\"只有訂閱該訂單主題的連線收到\"]):::ok"
+      ],
+      "code": [
+        "public static final String TOPIC_ORDERS_PREFIX = \"/topic/orders/\";",
+        "",
+        "public void push(OrderResponse order) {",
+        "    messagingTemplate.convertAndSend(TOPIC_ORDERS_PREFIX + order.orderId(), order);   // 主題 = 前綴 + 訂單編號",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "兩張訂單，各自的主題",
+          "headers": [
+            "訂單",
+            "推播主題",
+            "誰收得到"
+          ],
+          "rows": [
+            [
+              "ORD-AAAA1111",
+              "/topic/orders/ORD-AAAA1111",
+              "只有訂閱這個主題的連線"
+            ],
+            [
+              "ORD-BBBB2222",
+              "/topic/orders/ORD-BBBB2222",
+              "只有訂閱這個主題的連線；看不到 AAAA1111 的狀態"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "note": "提醒：本倉沒有身分驗證，知道 orderId 的人就能訂閱；正式系統要加授權，確認訂閱者是這張單的主人。"
+        }
+      ],
+      "notes": [
+        "主題帶訂單編號：每位訂閱者只收自己關心的訂單，降低噪音；行情則是所有人共用一個主題。",
+        "狀態變更一律經這個類別推播，確保格式與主題命名一致。",
+        "伺服器主動推，前端不必一直輪詢 GET /api/v1/orders/{id}。"
+      ]
+    },
+    "order.OrderController#get": {
+      "title": "查單：找得到回 200，找不到回 404",
+      "flow": [
+        "flowchart TD",
+        "  A([\"GET /api/v1/orders/{orderId}\"]) --> B[\"orderService.find(orderId)\"]",
+        "  B -->|\"Optional 有值\"| C([\"200：OrderResponse 快照\"]):::ok",
+        "  B -->|\"Optional 空\"| D([\"404 Not Found<br/>沒有 body\"]):::err"
+      ],
+      "code": [
+        "@GetMapping(\"/{orderId}\")",
+        "public ResponseEntity<OrderResponse> get(@PathVariable String orderId) {",
+        "    return orderService.find(orderId)",
+        "            .map(ResponseEntity::ok)                      // 有值 → 200",
+        "            .orElse(ResponseEntity.notFound().build());   // 沒值 → 404",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "查單的結果（一張數量 10 的單）",
+          "headers": [
+            "請求",
+            "狀態",
+            "回應"
+          ],
+          "rows": [
+            [
+              "GET /api/v1/orders/ORD-3F9A12BC（剛建立）",
+              "200",
+              "ACCEPTED，0／10"
+            ],
+            [
+              "同一張單，約 0.5 秒後再查",
+              "200",
+              "PARTIAL，5／10"
+            ],
+            [
+              "同一張單，約 1 秒後再查",
+              "200",
+              "FILLED，10／10"
+            ],
+            [
+              "GET /api/v1/orders/NOPE",
+              "404",
+              "空 body"
+            ]
+          ],
+          "emphasis": [
+            2
+          ],
+          "danger": [
+            3
+          ],
+          "note": "REST 查詢拿到的是「查的當下」的快照；想要每個狀態變化都收到，要用 STOMP 訂閱，而不是一直輪詢。"
+        }
+      ],
+      "notes": [
+        "ORDER-002：Optional 讓「找不到」變成明確的值，Controller 再把它對應成 404，不用 try／catch。",
+        "和查行情的差別：訂單找不到是 404；行情未知代號丟 IllegalArgumentException，被統一轉成 400。"
+      ]
+    },
+    "order.OrderService#find": {
+      "title": "依編號查單，回傳 Optional 快照",
+      "flow": [
+        "flowchart TD",
+        "  A([\"find(orderId)\"]) --> B[\"record = orders.get(orderId)\"]",
+        "  B --> C{\"record 是 null？\"}",
+        "  C -->|\"是\"| D([\"Optional.empty()\"]):::err",
+        "  C -->|\"否\"| E([\"Optional.of(OrderResponse.from(record))\"]):::ok"
+      ],
+      "code": [
+        "public Optional<OrderResponse> find(String orderId) {",
+        "    OrderRecord record = orders.get(orderId);              // 記憶體 Map 查詢",
+        "    return record == null",
+        "            ? Optional.empty()                             // 沒這張單",
+        "            : Optional.of(OrderResponse.from(record));     // 回傳快照，不暴露可變實體",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "不同編號的查詢結果",
+          "headers": [
+            "orderId",
+            "回傳",
+            "說明"
+          ],
+          "rows": [
+            [
+              "ORD-3F9A12BC（存在）",
+              "Optional.of(快照)",
+              "快照是查詢當下的狀態"
+            ],
+            [
+              "NOPE（不存在）",
+              "Optional.empty()",
+              "Controller 轉成 404"
+            ],
+            [
+              "重啟服務之後再查舊編號",
+              "Optional.empty()",
+              "訂單只存在記憶體，重啟就消失"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "danger": [
+            2
+          ]
+        }
+      ],
+      "notes": [
+        "回傳 OrderResponse 而不是 OrderRecord：呼叫者拿不到可變實體，也改不到內部狀態。",
+        "Optional 表達「可能沒有」：呼叫端被迫處理找不到的情況。"
+      ]
+    },
+    "grpc.QuoteGrpcService#getQuote": {
+      "title": "Unary：一個請求、一個回應",
+      "flow": [
+        "flowchart TD",
+        "  A([\"GetQuote(QuoteRequest)\"]) --> B[\"quoteService.getLatest(symbol)\"]",
+        "  B -->|\"成功\"| C[\"responseObserver.onNext(toReply(tick))\"]:::io",
+        "  C --> D([\"onCompleted()：結束這次呼叫\"]):::ok",
+        "  B -->|\"IllegalArgumentException\"| E[\"onError(Status.NOT_FOUND<br/>加上說明文字)\"]:::err"
+      ],
+      "code": [
+        "@Override",
+        "public void getQuote(QuoteRequest request, StreamObserver<QuoteReply> responseObserver) {",
+        "    try {",
+        "        QuoteTick tick = quoteService.getLatest(request.getSymbol());   // 與 REST 共用同一個 Service",
+        "        responseObserver.onNext(toReply(tick));                         // 送出唯一一則回應",
+        "        responseObserver.onCompleted();                                 // 告知客戶端結束",
+        "    } catch (IllegalArgumentException ex) {",
+        "        log.warn(\"GetQuote 失敗: {}\", ex.getMessage());",
+        "        responseObserver.onError(Status.NOT_FOUND                       // gRPC 的錯誤碼，不是 HTTP 狀態碼",
+        "                .withDescription(ex.getMessage())",
+        "                .asRuntimeException());",
+        "    }",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "同一個「未知代號」，三個協定怎麼回",
+          "headers": [
+            "協定",
+            "請求",
+            "錯誤表達"
+          ],
+          "rows": [
+            [
+              "REST",
+              "GET /api/v1/quotes/XXX",
+              "HTTP 400，{\"error\":\"BAD_REQUEST\",\"message\":\"未知代號: XXX\"}"
+            ],
+            [
+              "gRPC Unary（本方法）",
+              "GetQuote(symbol=XXX)",
+              "Status.NOT_FOUND，描述 未知代號: XXX"
+            ],
+            [
+              "gRPC Unary（正常）",
+              "GetQuote(symbol=AAPL)",
+              "QuoteReply：symbol=AAPL，bid=\"190.19\"，ask=\"190.39\"，last=\"190.29\"，ts_epoch_ms"
+            ]
+          ],
+          "emphasis": [
+            2
+          ],
+          "danger": [
+            0,
+            1
+          ],
+          "note": "業務例外是同一個（IllegalArgumentException）；各協定用自己的錯誤碼表達：HTTP 看狀態碼，gRPC 看 Status。"
+        }
+      ],
+      "notes": [
+        "GRPC-001：Unary 就是「一問一答」，和 REST GET 對應；onNext 之後一定要 onCompleted，否則客戶端會一直等。",
+        "繼承 protobuf 產生的 QuoteGrpcImplBase：介面由 quote.proto 決定，這裡只實作行為。",
+        "適配層只做協定轉換（QuoteTick → QuoteReply、例外 → Status），不重算價格。"
+      ]
+    },
+    "grpc.QuoteGrpcService#streamQuotes": {
+      "title": "Server Streaming：一個請求，伺服器連續推多筆",
+      "flow": [
+        "flowchart TD",
+        "  A([\"StreamQuotes(symbol, max_ticks)\"]) --> B[\"max = max_ticks ≤ 0 ? 5 : min(max_ticks, 50)\"]",
+        "  B --> C{\"代號存在？\"}",
+        "  C -->|\"否\"| X[\"onError(NOT_FOUND)\"]:::err",
+        "  C -->|\"是\"| D[\"i = 0\"]",
+        "  D --> E{\"i < max？\"}",
+        "  E -->|\"是\"| F[\"nextTick → onNext(toReply)\"]:::io",
+        "  F --> G{\"不是最後一筆<br/>且延遲 > 0？\"}",
+        "  G -->|\"是\"| H[\"sleep 100ms\"]",
+        "  G -->|\"否\"| I[\"i = i + 1\"]",
+        "  H --> I",
+        "  I --> E",
+        "  E -->|\"否\"| R([\"onCompleted()\"]):::ok"
+      ],
+      "code": [
+        "@Override",
+        "public void streamQuotes(StreamRequest request, StreamObserver<QuoteReply> responseObserver) {",
+        "    String symbol = request.getSymbol();",
+        "    int max = request.getMaxTicks() <= 0 ? 5 : Math.min(request.getMaxTicks(), 50);   // 未填＝5；最多 50",
+        "    try {",
+        "        if (!quoteService.isKnownSymbol(symbol)) {",
+        "            throw new IllegalArgumentException(\"未知代號: \" + symbol);",
+        "        }",
+        "        for (int i = 0; i < max; i++) {",
+        "            QuoteTick tick = quoteService.nextTick(symbol);        // 每筆都推進價格",
+        "            responseObserver.onNext(toReply(tick));                // 伺服器主動再推一筆",
+        "            if (i < max - 1 && streamTickDelayMs > 0) {",
+        "                Thread.sleep(streamTickDelayMs);                   // 最後一筆之後不用再等",
+        "            }",
+        "        }",
+        "        responseObserver.onCompleted();",
+        "    } catch (IllegalArgumentException ex) {",
+        "        responseObserver.onError(Status.NOT_FOUND.withDescription(ex.getMessage()).asRuntimeException());",
+        "    } catch (InterruptedException e) {",
+        "        Thread.currentThread().interrupt();",
+        "        responseObserver.onError(Status.CANCELLED.withDescription(\"stream interrupted\").asRuntimeException());",
+        "    }",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "max_ticks 會推幾筆、大約花多久（延遲 100ms）",
+          "headers": [
+            "max_ticks",
+            "實際筆數",
+            "約花費時間",
+            "原因"
+          ],
+          "rows": [
+            [
+              "0（或沒填）",
+              "5",
+              "約 400 ms",
+              "0 以下視為預設 5"
+            ],
+            [
+              "-3",
+              "5",
+              "約 400 ms",
+              "負數同樣視為預設"
+            ],
+            [
+              "3",
+              "3",
+              "約 200 ms",
+              "照要求；筆數少 1 次等待"
+            ],
+            [
+              "50",
+              "50",
+              "約 4.9 秒",
+              "剛好是上限；49 次間隔 × 100ms"
+            ],
+            [
+              "100",
+              "50",
+              "約 4.9 秒",
+              "超過上限，被壓成 50"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "danger": [
+            4
+          ],
+          "note": "等待次數是「筆數 − 1」：最後一筆推完就直接 onCompleted，不再多等一次。"
+        }
+      ],
+      "notes": [
+        "GRPC-002：Server Streaming 是「一個請求、多個回應」，由伺服器決定何時推下一筆；用完要 onCompleted。",
+        "筆數上限 50 保護伺服器：客戶端不能用一個請求要求無限推送。",
+        "被中斷時回 CANCELLED 並補回中斷旗標；未知代號在開始推之前就回 NOT_FOUND，不會推半截。",
+        "串流期間 sleep 在 gRPC 的處理執行緒上：Demo 筆數小沒問題，正式串流要用非阻塞方式。"
+      ]
+    },
+    "grpc.QuoteGrpcService#toReply": {
+      "title": "領域物件轉 protobuf：金額一律用字串",
+      "flow": [
+        "flowchart TD",
+        "  A([\"toReply(QuoteTick)\"]) --> B[\"bid、ask、last<br/>BigDecimal.toPlainString()\"]",
+        "  B --> C[\"symbol、tsEpochMs 直接放\"]",
+        "  C --> D[\"QuoteReply.newBuilder()...build()\"]",
+        "  D --> R([\"回傳 protobuf 訊息\"]):::ok"
+      ],
+      "code": [
+        "private static QuoteReply toReply(QuoteTick tick) {",
+        "    return QuoteReply.newBuilder()",
+        "            .setSymbol(tick.symbol())",
+        "            .setBid(tick.bid().toPlainString())     // 金額用字串：不經過 double，不會有浮點誤差",
+        "            .setAsk(tick.ask().toPlainString())",
+        "            .setLast(tick.last().toPlainString())",
+        "            .setTsEpochMs(tick.tsEpochMs())",
+        "            .build();",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "為什麼用 toPlainString，不用 toString",
+          "headers": [
+            "BigDecimal 的值",
+            "toString()",
+            "toPlainString()（本倉用的）"
+          ],
+          "rows": [
+            [
+              "190.19",
+              "190.19",
+              "190.19"
+            ],
+            [
+              "new BigDecimal(\"1E+2\")",
+              "1E+2",
+              "100"
+            ],
+            [
+              "new BigDecimal(\"0.0000001\")",
+              "1E-7",
+              "0.0000001"
+            ]
+          ],
+          "emphasis": [
+            1,
+            2
+          ],
+          "note": "toString() 在很大或很小的數會用科學記號，對方解析可能出錯；toPlainString() 永遠是一般寫法，所以 protobuf 的字串欄位用它。"
+        }
+      ],
+      "notes": [
+        "quote.proto 的 bid／ask／last 都是 string：protobuf 沒有內建的十進位型別，用 double 會引入浮點誤差。",
+        "tsEpochMs 是 long（int64），可以直接放。",
+        "private static 工具方法：只做欄位對應，不碰業務規則。"
+      ]
+    },
+    "common.GlobalExceptionHandler#badRequest": {
+      "title": "業務參數錯誤一律回 400 BAD_REQUEST",
+      "flow": [
+        "flowchart TD",
+        "  A([\"任何 Controller 丟出 IllegalArgumentException\"]) --> B[\"GlobalExceptionHandler#badRequest\"]",
+        "  B --> C[\"message = 例外訊息<br/>沒有就用 bad request\"]",
+        "  C --> R([\"400：error=BAD_REQUEST、message\"]):::err"
+      ],
+      "code": [
+        "@ExceptionHandler(IllegalArgumentException.class)",
+        "public ResponseEntity<Map<String, String>> badRequest(IllegalArgumentException ex) {",
+        "    return ResponseEntity.badRequest().body(Map.of(",
+        "            \"error\", \"BAD_REQUEST\",",
+        "            \"message\", ex.getMessage() == null ? \"bad request\" : ex.getMessage()));   // Map.of 不能放 null",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "例外怎麼變成回應",
+          "headers": [
+            "丟出的例外",
+            "HTTP",
+            "回應 body"
+          ],
+          "rows": [
+            [
+              "IllegalArgumentException(\"未知代號: XXX\")",
+              "400",
+              "{\"error\":\"BAD_REQUEST\",\"message\":\"未知代號: XXX\"}"
+            ],
+            [
+              "IllegalArgumentException()（沒有訊息）",
+              "400",
+              "{\"error\":\"BAD_REQUEST\",\"message\":\"bad request\"}"
+            ]
+          ],
+          "emphasis": [
+            0
+          ]
+        }
+      ],
+      "notes": [
+        "@RestControllerAdvice 讓所有 Controller 的錯誤長得一樣：呼叫者永遠拿到 {error, message}。",
+        "只處理 HTTP；STOMP 與 gRPC 有自己的錯誤表達（gRPC 在 QuoteGrpcService 轉成 Status）。"
+      ]
+    },
+    "common.GlobalExceptionHandler#validation": {
+      "title": "Bean Validation 失敗回 400 VALIDATION，訊息帶欄位名",
+      "flow": [
+        "flowchart TD",
+        "  A([\"@Valid 驗證失敗<br/>MethodArgumentNotValidException\"]) --> B[\"取第一個欄位錯誤\"]",
+        "  B --> C{\"有欄位錯誤？\"}",
+        "  C -->|\"是\"| D[\"message = 欄位名 + ': ' + 預設訊息\"]",
+        "  C -->|\"否\"| E[\"message = validation failed\"]",
+        "  D --> R([\"400：error=VALIDATION、message\"]):::err",
+        "  E --> R"
+      ],
+      "code": [
+        "@ExceptionHandler(MethodArgumentNotValidException.class)",
+        "public ResponseEntity<Map<String, String>> validation(MethodArgumentNotValidException ex) {",
+        "    String msg = ex.getBindingResult().getFieldErrors().stream()",
+        "            .findFirst()                                                  // 只取第一個欄位錯誤",
+        "            .map(err -> err.getField() + \": \" + err.getDefaultMessage())  // 例如 price: ...",
+        "            .orElse(\"validation failed\");                                 // 沒有欄位錯誤時的備用訊息",
+        "    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(\"error\", \"VALIDATION\", \"message\", msg));",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "不同的驗證失敗長什麼樣",
+          "headers": [
+            "錯誤來源",
+            "message 格式",
+            "說明"
+          ],
+          "rows": [
+            [
+              "price 為 0（@DecimalMin）",
+              "price: …（該註解的預設訊息）",
+              "前面是欄位名，後面是驗證框架產生的訊息"
+            ],
+            [
+              "quantity 為 0（@Min）",
+              "quantity: …",
+              "預設訊息會依語系而不同"
+            ],
+            [
+              "沒有任何欄位錯誤（物件層級錯誤）",
+              "validation failed",
+              "備用訊息"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "note": "error 欄位固定是 VALIDATION，前端可以用它和 BAD_REQUEST（業務錯誤）分開處理。"
+        }
+      ],
+      "notes": [
+        "多個欄位同時有錯時只回第一個：簡單，但使用者要修好一個才看得到下一個。",
+        "和 badRequest 的差別：VALIDATION 是「格式不合」（進不了 Service），BAD_REQUEST 是「格式合法但業務不允許」（例如未知代號）。"
+      ]
+    },
+    "doc:fe-connect": {
+      "label": "app.js connect()／disconnect()",
+      "title": "連線與斷線：SockJS＋STOMP，連上後訂閱兩個主題",
+      "flow": [
+        "flowchart TD",
+        "  A([\"按「連線 /ws」\"]) --> B{\"已連線？\"}",
+        "  B -->|\"是\"| Z([\"不重複連線\"])",
+        "  B -->|\"否\"| C[\"new SockJS('/ws')<br/>Stomp.over(socket)\"]",
+        "  C --> D[\"stompClient.connect\"]",
+        "  D -->|\"成功\"| E[\"徽章 CONNECTED<br/>訂閱 /topic/quotes、/topic/pong\"]:::ok",
+        "  D -->|\"失敗\"| F[\"徽章 ERROR\"]:::err"
+      ],
+      "code": [
+        "function connect() {",
+        "  setHot('ws-connect');                                // 讓「連線」鈕亮起（hover 呼叫鏈用）",
+        "  if (stompClient && stompClient.connected) return;    // 已連線就不重連",
+        "  const socket = new SockJS('/ws');                    // 握手端點：WebSocketConfig 註冊的 /ws",
+        "  stompClient = Stomp.over(socket);",
+        "  stompClient.connect({}, () => {",
+        "    setWsBadge('CONNECTED', 'up');",
+        "    stompClient.subscribe('/topic/quotes', (msg) => {  // 行情：每來一則就更新即時表",
+        "      const tick = JSON.parse(msg.body);",
+        "      quotes.set(tick.symbol, tick);",
+        "      renderQuotes();",
+        "    });",
+        "    stompClient.subscribe('/topic/pong', (msg) => {    // 心跳回應",
+        "      append(orderLog, 'pong ← ' + msg.body);",
+        "    });",
+        "  }, () => setWsBadge('ERROR', 'down'));               // 連線失敗",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "操作與畫面狀態",
+          "headers": [
+            "操作",
+            "徽章",
+            "目前訂閱了什麼"
+          ],
+          "rows": [
+            [
+              "剛開頁面",
+              "DISCONNECTED",
+              "沒有"
+            ],
+            [
+              "按「連線 /ws」成功",
+              "CONNECTED",
+              "/topic/quotes、/topic/pong"
+            ],
+            [
+              "下單之後",
+              "CONNECTED",
+              "再多一個 /topic/orders/{orderId}（見「下單」那列）"
+            ],
+            [
+              "按「斷線」",
+              "DISCONNECTED",
+              "全部取消；訂單主題的訂閱先 unsubscribe"
+            ],
+            [
+              "連線失敗（伺服器沒開）",
+              "ERROR",
+              "沒有"
+            ]
+          ],
+          "emphasis": [
+            1
+          ]
+        }
+      ],
+      "notes": [
+        "訂閱行情與心跳是連線成功「之後」才做的（在 connect 的成功回呼裡）：連線之前訂閱沒有意義。",
+        "按「送 /app/ping」前會檢查 stompClient.connected，沒連線就在日誌提示「請先連線」。",
+        "SockJS／Stomp 兩個函式庫從 CDN 載入（index.html）；沒有網路就連不上。",
+        "健康徽章（health UP）是另一件事：頁面載入時 fetch /actuator/health，與 STOMP 連線無關。"
+      ]
+    },
+    "doc:fe-order": {
+      "label": "app.js placeOrder()",
+      "title": "下單：先 REST 受理，拿到編號後才訂閱該單的狀態主題",
+      "flow": [
+        "flowchart TD",
+        "  A([\"按「下單 BUY」\"]) --> B[\"POST /api/v1/orders<br/>價格固定 100、方向 BUY\"]",
+        "  B -->|\"失敗（非 2xx）\"| X[\"日誌：下單失敗\"]:::err",
+        "  B -->|\"成功\"| C[\"日誌：REST ACCEPTED ORD-…\"]",
+        "  C --> D{\"STOMP 已連線？\"}",
+        "  D -->|\"否\"| E[\"日誌：未連 STOMP，只看得到 REST 首響\"]",
+        "  D -->|\"是\"| F[\"先取消上一張單的訂閱<br/>再訂閱 /topic/orders/{id}\"]:::io",
+        "  F --> G([\"之後每則推播寫成一行<br/>STOMP PARTIAL／FILLED\"]):::ok"
+      ],
+      "code": [
+        "async function placeOrder() {",
+        "  setHot('order-place');",
+        "  const symbol = $('symbol').value;",
+        "  const quantity = Number($('qty').value || 1);",
+        "  const res = await fetch('/api/v1/orders', {",
+        "    method: 'POST',",
+        "    headers: { 'Content-Type': 'application/json' },",
+        "    body: JSON.stringify({ symbol, side: 'BUY', price: 100, quantity })   // 方向與價格在前端寫死",
+        "  });",
+        "  const order = await res.json();",
+        "  if (!res.ok) {",
+        "    append(orderLog, '下單失敗: ' + JSON.stringify(order));",
+        "    return;",
+        "  }",
+        "  append(orderLog, 'REST ACCEPTED ' + order.orderId);",
+        "  if (stompClient && stompClient.connected) {",
+        "    if (orderSub) orderSub.unsubscribe();               // 只保留「最新一張單」的訂閱",
+        "    setHot('order-topic');",
+        "    orderSub = stompClient.subscribe('/topic/orders/' + order.orderId, (msg) => {   // 拿到編號才訂閱",
+        "      const o = JSON.parse(msg.body);",
+        "      append(orderLog, 'STOMP ' + o.status + ' filled=' + o.filledQuantity + '/' + o.quantity);",
+        "    });",
+        "  } else {",
+        "    append(orderLog, '（未連 STOMP，只看得到 REST 首響）');",
+        "  }",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "日誌會怎麼出現（數量 10）",
+          "headers": [
+            "情境",
+            "日誌內容（依序）"
+          ],
+          "rows": [
+            [
+              "已連線 STOMP",
+              "REST ACCEPTED ORD-… → STOMP PARTIAL filled=5/10 → STOMP FILLED filled=10/10（沒有「STOMP ACCEPTED」：訂閱時那一則已經推過了）"
+            ],
+            [
+              "沒連 STOMP",
+              "REST ACCEPTED ORD-… → （未連 STOMP，只看得到 REST 首響）；之後不會再有狀態"
+            ],
+            [
+              "下單失敗（例如數量 0）",
+              "下單失敗: {\"error\":\"VALIDATION\",…}"
+            ],
+            [
+              "連續下兩張單",
+              "第二次下單時先取消第一張的訂閱，第一張後面的狀態不再顯示"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "danger": [
+            2
+          ],
+          "note": "這就是「REST 只回第一次、後面靠 STOMP」的實際畫面。"
+        }
+      ],
+      "notes": [
+        "訂閱的時間點一定在 REST 回應之後：orderId 是伺服器產生的，前端事先不可能知道。",
+        "orderSub 只存一個：新下單會取消舊的訂閱，避免日誌混在一起。",
+        "方向（BUY）與價格（100）寫死在前端：這個 Demo 的重點是推播，不是下單表單。"
+      ]
+    },
+    "doc:fe-quote": {
+      "label": "app.js renderQuotes()／tick()／restQuote()",
+      "title": "即時行情表：每個代號只留最新一筆；兩個 REST 對照按鈕",
+      "flow": [
+        "flowchart TD",
+        "  A([\"/topic/quotes 來一則 tick\"]) --> B[\"quotes.set(symbol, tick)<br/>同代號覆蓋舊的\"]",
+        "  B --> C[\"renderQuotes()<br/>依代號排序後重畫表格\"]",
+        "  C --> R([\"即時表更新\"]):::ok",
+        "  T([\"按「REST 觸發 tick」\"]) --> U[\"POST /api/v1/quotes/{symbol}/tick\"]:::io",
+        "  U --> A",
+        "  G([\"按「GET 最新價」\"]) --> H[\"GET /api/v1/quotes/{symbol}\"]:::io",
+        "  H --> I[\"結果寫進 gRPC 對照日誌<br/>只讀，不推進價格\"]"
+      ],
+      "code": [
+        "const quotes = new Map();                       // 代號 → 最新一筆 tick",
+        "",
+        "function renderQuotes() {",
+        "  const body = $('quote-body');",
+        "  body.innerHTML = '';",
+        "  [...quotes.values()].sort((a, b) => a.symbol.localeCompare(b.symbol)).forEach((t) => {",
+        "    const tr = document.createElement('tr');",
+        "    tr.innerHTML = `<td>${t.symbol}</td><td>${t.bid}</td><td>${t.ask}</td><td>${t.last}</td>`;",
+        "    body.appendChild(tr);                         // 每個代號一列",
+        "  });",
+        "}",
+        "",
+        "async function tick() {",
+        "  setHot('quote-tick');",
+        "  await fetch('/api/v1/quotes/' + $('symbol').value + '/tick', { method: 'POST' });   // 只觸發；畫面靠 STOMP 更新",
+        "}",
+        "",
+        "async function restQuote() {",
+        "  setHot('quote-rest');",
+        "  const res = await fetch('/api/v1/quotes/' + $('symbol').value);   // 只讀最新價",
+        "  append(grpcLog, 'REST(=gRPC GetQuote 同源) ' + JSON.stringify(await res.json()));",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "一連串 tick 到達後，表格有幾列（Map 以代號為 key）",
+          "headers": [
+            "到達的 tick",
+            "Map 內容",
+            "表格列數"
+          ],
+          "rows": [
+            [
+              "AAPL 190.29",
+              "AAPL",
+              "1"
+            ],
+            [
+              "TSLA 250.13",
+              "AAPL、TSLA",
+              "2"
+            ],
+            [
+              "AAPL 190.19（新的）",
+              "AAPL（被覆蓋成 190.19）、TSLA",
+              "2：AAPL 只留最新，沒有新增一列"
+            ],
+            [
+              "2330 900.00",
+              "AAPL、TSLA、2330",
+              "3，依代號排序：2330、AAPL、TSLA"
+            ]
+          ],
+          "emphasis": [
+            2
+          ],
+          "note": "「REST 觸發 tick」本身不更新表格；表格是被 STOMP 推播驅動的，所以沒連線時按它，表格不會動。"
+        }
+      ],
+      "notes": [
+        "Map 以代號為 key：同一個代號永遠只有一筆最新資料，不需要自己去重。",
+        "表格資料來自自家伺服器，用 innerHTML 組字串很快；若資料來源不可信，要改用 textContent，避免 HTML 注入。",
+        "tick() 與 restQuote() 對照：前者會改變伺服器的價格並廣播，後者只讀；gRPC 的 GetQuote 與後者共用同一個 Service。"
+      ]
+    },
+    "doc:fe-trace": {
+      "label": "ws-trace.js buildTrace()",
+      "title": "hover 呼叫鏈：key → 入口 → Controller → Service，中文來自 code-trace.json",
+      "flow": [
+        "flowchart TD",
+        "  A([\"滑鼠移到有 data-trace 的元素\"]) --> B[\"buildTrace(traces, key, glossary)\"]",
+        "  B --> C{\"traces 裡有這個 key？\"}",
+        "  C -->|\"否\"| Z([\"不顯示 tip\"]):::err",
+        "  C -->|\"是\"| D[\"entry：kind＋方法＋路徑<br/>entryZh：入口中文\"]",
+        "  D --> E[\"chain 每一格<br/>Class.method＋分層徽章＋中文\"]",
+        "  E --> R([\"浮動 tip 顯示呼叫鏈\"]):::ok"
+      ],
+      "code": [
+        "export function buildTrace(traces, key, glossary = {}) {",
+        "  const t = key && traces ? traces[key] : null;",
+        "  if (!t || Array.isArray(t)) return null;              // 沒有這個 key（或是舊格式的陣列）就不顯示",
+        "  const e = t.entry || { kind: 'NONE' };",
+        "  // ……依 kind 組出入口文字（HTTP／WS／STOMP／GRPC／SCHEDULED）……",
+        "  const methods = glossary.methods || {};",
+        "  return {",
+        "    key,",
+        "    kind: e.kind,",
+        "    entry,                                              // 例如 POST /api/v1/orders",
+        "    entryZh: (glossary.entries || {})[entryKey(e)] || '',",
+        "    zh: t.zh ?? '',",
+        "    steps: (t.chain || []).map((ref) => ({ ...formatRef(ref), zh: methods[ref] || '' }))   // 每一格附中文",
+        "  };",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "code-trace.json 裡幾個按鈕對應的呼叫鏈",
+          "headers": [
+            "data-trace",
+            "入口",
+            "呼叫鏈"
+          ],
+          "rows": [
+            [
+              "order-place（下單 BUY）",
+              "HTTP POST /api/v1/orders",
+              "OrderController#place → OrderService#place → OrderPushService#push"
+            ],
+            [
+              "quote-tick（REST 觸發 tick）",
+              "HTTP POST /api/v1/quotes/{symbol}/tick",
+              "QuoteController#tickAndPush → QuoteService#nextTick → QuotePushService#push"
+            ],
+            [
+              "quote-rest（GET 最新價）",
+              "HTTP GET /api/v1/quotes/{symbol}",
+              "QuoteController#get → QuoteService#getLatest"
+            ],
+            [
+              "ws-ping（送 /app/ping）",
+              "STOMP SEND /app/ping",
+              "AppMessageController#ping → WebSocketConfig#configureMessageBroker"
+            ],
+            [
+              "grpc-unary（Unary GetQuote）",
+              "GRPC Unary QuoteGrpc.GetQuote",
+              "QuoteGrpcService#getQuote → QuoteService#getLatest"
+            ]
+          ],
+          "emphasis": [
+            0
+          ],
+          "note": "這張表的方法名與「範例 ⇄ 程式 對照」是同一批：改方法名時，code-trace.json（CodeTraceMapTest）與 story-code.json（StoryCodeMapTest）都會擋。"
+        }
+      ],
+      "notes": [
+        "buildTrace 是純函式：給資料就回結果，不碰畫面；所以可以單獨測試（UI Smoke 會驗證 tip 內容）。",
+        "一個動作一個熱區：每個按鈕、每個訂閱框各自有 data-trace，hover 只亮當下那一格。",
+        "tip 的版面與浮動位置在 app.js（showTipFor）；這裡只負責「把 key 變成要顯示的內容」。"
+      ]
+    },
+    "doc:fe-peek": {
+      "label": "story-peek.js ＋ story-code.json",
+      "title": "「▼ 重點程式」面板：說明資料與程式碼分開",
+      "flow": [
+        "flowchart TD",
+        "  A([\"頁面載入\"]) --> B[\"fetch /story-code.json\"]",
+        "  B --> C[\"對照表每一列找 data-ref 或 data-peek\"]",
+        "  C --> D{\"JSON 有對應說明？\"}",
+        "  D -->|\"否\"| Z([\"這一列不出現按鈕\"]):::err",
+        "  D -->|\"是\"| E[\"加上「▼ 重點程式」按鈕\"]",
+        "  E --> F([\"第一次點擊才建立展開列<br/>流程圖、程式、案例表、補充說明\"]):::ok"
+      ],
+      "code": [
+        "// 內容一律放 story-code.json；本檔不寫死任何說明",
+        "fetch('/story-code.json', { cache: 'no-store' })",
+        "  .then(function (r) { return r.json(); })",
+        "  .then(function (data) { attach(data.snippets || {}); });",
+        "",
+        "// 所有文字用 textContent，不用 innerHTML：JSON 內容含 < 或引號也不會變成標籤",
+        "function el(tag, cls, text) {",
+        "  var node = document.createElement(tag);",
+        "  if (cls) { node.className = cls; }",
+        "  if (text != null) { node.textContent = text; }",
+        "  return node;",
+        "}"
+      ],
+      "cases": [
+        {
+          "title": "story-code.json 一個片段的欄位，在畫面上變成什麼",
+          "headers": [
+            "欄位",
+            "畫面上的樣子",
+            "必填？"
+          ],
+          "rows": [
+            [
+              "title",
+              "展開列的標題",
+              "必填"
+            ],
+            [
+              "flow",
+              "Mermaid 程式流程圖（離線時顯示原始碼）",
+              "必填"
+            ],
+            [
+              "code",
+              "精華程式碼（行內註解以淡綠色顯示）",
+              "必填"
+            ],
+            [
+              "cases",
+              "案例表：用實際數字走一遍；emphasis 標綠、danger 標紅",
+              "選填（有數字計算、狀態轉移、分支規則的片段應該補）"
+            ],
+            [
+              "notes",
+              "補充說明條列",
+              "必填"
+            ]
+          ],
+          "emphasis": [
+            1
+          ],
+          "note": "StoryCodeMapTest（STORY-001）會檢查：頁面每個 data-ref／data-peek 都有說明、每筆說明都對得到頁面、Java 類別與方法真實存在、flow 與 cases 結構正確。"
+        }
+      ],
+      "notes": [
+        "新增說明只要加 JSON，不必改 JavaScript 或 HTML 的程式碼；對照表的列才需要加 data-ref／data-peek。",
+        "Mermaid 函式庫只在第一次展開有流程圖的列時才從 CDN 載入；流程圖一張一張排隊畫，避免同時畫產生空白圖。",
+        "離線也不會壞：流程圖區塊改顯示原始碼，其他內容不受影響。"
+      ]
+    }
+  }
+}
