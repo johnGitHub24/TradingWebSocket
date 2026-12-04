@@ -20,6 +20,7 @@
 | GRPC-001 | `QuoteGrpcServiceTest` | `QuoteGrpcIntegrationTest` | Unary GetQuote |
 | GRPC-002 | `QuoteGrpcServiceTest` | `QuoteGrpcIntegrationTest` | Server Streaming |
 | DASH-001 | — | `CodeTraceMapTest` + UI | code-trace 防漂移 |
+| STORY-001 | `StoryCodeMapTest` | —（unit-layer-only：純靜態資源與反射，不需啟動 Spring） | `story-code.json`（首頁「▼ 重點程式」，6 組、前端 `doc:fe-*`）雙向對齊：頁面每個 `data-ref`／`data-peek` 都有說明；每筆說明都對得到頁面，Java 類別／方法真實存在，`flow`（Mermaid）與 `cases` 結構正確 |
 
 ## Performance
 

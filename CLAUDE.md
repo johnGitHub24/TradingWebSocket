@@ -27,6 +27,7 @@
 - Domain: STOMP 行情／訂單推播；gRPC Unary + Server Streaming 行情
 - Case：QUOTE-001、ORDER-001／002、WS-001～003、GRPC-001／002、DASH-001（單元+整合成對）
 - hover 呼叫鏈：`static/code-trace.json`
+- **重點程式（學習加速 · 必做）：** 首頁「範例 ⇄ 程式 對照」每列「▼ 重點程式」（流程圖＋程式＋案例表＋補充，含前端 `doc:fe-*`）；內容唯一來源 `static/story-code.json`；改方法／按鈕名要同步 `index.html` 的 `data-ref`／`data-peek`（STORY-001 `StoryCodeMapTest` 守護）
 - **操作手冊（截圖 · 機制 5 · 必做）：** `docs/manual/`；`bootRun` 後 `.\docs\run-manual.ps1` → `/manual/`
 - 架構：`docs/architecture.md`；測試：`docs/testing.md`
 - API：[API規格書.md](API規格書.md)

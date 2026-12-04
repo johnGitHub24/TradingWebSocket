@@ -23,6 +23,7 @@
 
 - Domain: 即時行情／訂單推播（STOMP）＋ gRPC Unary／Server Streaming
 - Case：見 `docs/testing.md`
+- **重點程式（學習加速 · 必做）：** 首頁對照表每列「▼ 重點程式」，內容唯一來源 `static/story-code.json`（含前端 `doc:fe-*`）；改方法／按鈕名要同步 `index.html` 的 `data-ref`／`data-peek`（STORY-001 守護）
 
 ## 註解深度
 - comment_verbosity: **detailed**
